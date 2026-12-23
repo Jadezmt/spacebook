@@ -1,12 +1,12 @@
-# Load test (draft)
+# Load test
 
 `bench/live_check.py` checks that the API answers correctly when 50 clients collide on one slot.
 It does not say how the API behaves under sustained traffic. `bench/load_test.py` does that, and
 has a separate experiment for what the authorizer adds to a request. Standard library only; it
 registers its own accounts, creates its own rooms and deletes them at the end, like `live_check`.
 
-Nothing here has been run on AWS yet. The numbers at the end are from a laptop and are about
-the tool, not about the system.
+The measurements on AWS are in [On AWS](#on-aws). The local numbers at the end are from a laptop
+and are about the tool, not about the system.
 
 ## Running it
 
@@ -124,6 +124,102 @@ an inference, to be confirmed with `Init Duration` in the authorizer's log. Ther
 burst per run, so repeat it after an idle period rather than relying on one. K has to stay
 below the account's free concurrent executions, or part of the burst is refused instead of
 served; refused requests are listed and not timed.
+
+## On AWS
+
+One deployment in us-west-2 on 2026-12-22, in an account limited to **10 concurrent Lambda
+executions**; the load came from one laptop on a home connection. Functions at 512 MB. Raw
+results: `bench/results/aws/load-steps.json`, `load-steps-high.json`, `load-cold-auth.json`,
+`cold-start.json`. One run of each; the stack was destroyed afterwards.
+
+### Up to the account's limit
+
+`run --steps 5,10,20,30,40,60 --step-duration 60`: 9,900 requests in six minutes from 120
+accounts, the default mix (three quarters reads, a quarter bookings and cancellations).
+
+| Step | Answered | Refused by the platform | p50 | p95 | p99 |
+|---|---|---|---|---|---|
+| 5 req/s | 300 of 300 | 0 | 69 ms | 116 ms | 172 ms |
+| 10 req/s | 600 of 600 | 0 | 58 ms | 106 ms | 131 ms |
+| 20 req/s | 1,200 of 1,200 | 0 | 57 ms | 99 ms | 120 ms |
+| 30 req/s | 1,800 of 1,800 | 0 | 56 ms | 94 ms | 120 ms |
+| 40 req/s | 2,400 of 2,400 | 0 | 56 ms | 91 ms | 116 ms |
+| 60 req/s | 3,594 of 3,600 | 6 | 56 ms | 92 ms | 116 ms |
+
+No application error in 9,900 requests. Latency does not rise with the rate: over the whole run
+the median is 56 ms, p95 94 ms, p99 120 ms and the slowest request 237 ms. Most of that is the
+network and API Gateway. The functions' own request lines, summed in Logs Insights over the same
+hour, give a mean of 5 ms for availability, 8 ms for the list of spaces, 28 ms for a booking and
+24 ms for a cancellation. The client kept its schedule (no request left more than 20 ms late) and
+never used more than 7 of its 240 connections at once.
+
+### Past the limit
+
+`run --steps 80,120,160,240 --step-duration 60 --max-rate 240`: 36,000 requests from 300 accounts.
+
+| Step | Answered | Refused by the platform | Answered per second | p50 | p95 |
+|---|---|---|---|---|---|
+| 80 req/s | 4,310 of 4,800 | 490 (10%) | 72 | 73 ms | 158 ms |
+| 120 req/s | 4,992 of 7,200 | 2,208 (31%) | 83 | 58 ms | 146 ms |
+| 160 req/s | 5,229 of 9,600 | 4,371 (46%) | 87 | 52 ms | 127 ms |
+| 240 req/s | 5,700 of 14,400 | 8,700 (60%) | 95 | 48 ms | 120 ms |
+
+(The latency columns cover every answer, the platform's refusals included.)
+
+* **The limit is reached between 60 and 80 requests a second**, and what is answered levels off at
+  85 to 95 a second however much more is sent.
+* **Past it the platform refuses instead of queueing.** The excess gets API Gateway's 500 at
+  once; nothing waits, so the requests that are answered stay as fast as before, and there is
+  still no application error and no booking left behind (every booking the run made was
+  cancelled by the run or by its clean-up).
+* **The ceiling is the account's, not the application's.** Ten executions are shared by the
+  functions behind the API, the authorizer, the two stream consumers and the analytics consumer;
+  which of them held the executions at each moment was not measured. A request for 1,000 was
+  filed; until it is granted there is no number here for what the application itself can carry.
+* Re-sending was off (`--resend 0`), so a refused request counts once. A client that re-sends
+  with its `Idempotency-Key`, as `live_check` does, would have got most of them through at the
+  lower steps and made the overload worse at the higher ones.
+
+### Cold starts
+
+The contention check of `live_check` (50 users at one slot, each with a never-used token) had a
+p99 of 282 ms before authentication was added and 1,888 ms after. The functions' logs showed
+why: a container's first request took 1.3 to 1.5 s, almost all of it spent building the
+DynamoDB client (and, in the authorizer, reading the signing key) on a 256 MB function. The
+account allows ten containers, so before authentication about 10 of the 1,000 requests met a new
+one, one in a hundred, and p99 sat just below them; with the authorizer in front, 19 did (9
+authorizer and 10 booking containers started in the run that was looked at), and p99 landed among
+them.
+
+| Clients built | Memory | Authorizer: first request / start-up / warm | Booking: first request / start-up / warm |
+|---|---|---|---|
+| inside the first request | 256 MB | 1,507 / 368 / 14 ms | 1,310 / 371 / 31 ms |
+| while the container starts | 256 MB | 96 / 603 / 13 ms | 173 / 550 / 32 ms |
+| while the container starts | 512 MB | 45 / 625 / 7 ms | 76 / 556 / 12 ms |
+| while the container starts | 1,024 MB | 29 / 544 / 6 ms | 48 / 577 / 11 ms |
+
+(Medians over 6 to 10 cold starts per row, from the `REPORT` lines of the functions' logs.)
+
+* Building the client while the container starts moves the work to where it is cheap: start-up
+  grows by about 0.25 s and the first request shrinks by more than a second.
+* At 512 MB a warm booking takes 12 ms instead of 32, so it costs less per request (512 MB x 12 ms
+  against 256 MB x 32 ms) as well as less time. 1,024 MB is barely faster and costs more. 512 MB is
+  now the default.
+* With both, the same check gave p50 90 ms, p95 185 ms, p99 293 ms (233 ms in an earlier run).
+* Start-up itself, about 0.6 s per function, is still there. `cold-auth` on that deployment: the
+  very first request with a token took 1.7 s (the authorizer and the function behind the route
+  both starting); eight never-used tokens at once took 87 to 182 ms for seven of them and 889 ms
+  for the one that met a starting authorizer; with a warm authorizer a never-used token cost
+  33 ms more than a cached one, which is within what the cached case varies by on its own.
+  Removing the rest would take provisioned concurrency, which is paid for while idle.
+
+### What these runs do not show
+
+* Anything above 10 concurrent executions.
+* More than six minutes of load, or more than one run of each profile.
+* A client near the region: every latency here includes a home connection to us-west-2.
+* How the system behaves with tables that already hold months of bookings (the local
+  benchmarks in BOOKING_LIFECYCLE.md cover that for the booking path).
 
 ## What a local run shows
 

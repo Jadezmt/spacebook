@@ -303,7 +303,8 @@ without it, one person could queue for everything and sit on each freed slot in 
 
 ## Testing
 
-43 tests were added (106 in total, `python -m pytest tests` in `backend/`). As before they run
+43 tests were added for sign-in, check-in codes and limits (`python -m pytest tests` in `backend/`
+runs all 239). As before they run
 the real handlers against DynamoDB Local with the tables from the synthesized template. Requests
 in `test_auth.py` go through the template's route table and the authorizer function, the way
 they would through API Gateway.
@@ -422,10 +423,12 @@ What the deployment showed that the laptop could not:
   own median is 406 ms (scrypt at 1 GB), against 116 ms for the same hash on the laptop.
 * **DynamoDB evaluates the set conditions as DynamoDB Local does.** The limits held exactly under
   simultaneous requests, with the server's counts matching its bookings.
-* **The slowest bookings got slower.** The median of the contention check is close to the run
-  before authentication (137 ms then), but p99 went from 282 ms to 1,888 ms. Each of the 50
-  clients now has a token of its own to be authorized, on an account limited to 10 concurrent
-  executions; cold authorizer starts are the likely cause, which was not isolated.
+* **The slowest bookings got slower, and why.** The median of the contention check is close to
+  the run before authentication (137 ms then), but p99 went from 282 ms to 1,888 ms. A new
+  container's first request took 1.3 to 1.5 s, and with the authorizer in front twice as many
+  requests met one. Building the clients while a container starts, and 512 MB functions, brought
+  the same check to a p99 of 293 ms; the measurements are in
+  [backend/bench/LOAD_TEST.md](backend/bench/LOAD_TEST.md#cold-starts).
 * **The concurrency limit refuses as many requests as before.** 1,159 of 2,159 requests in the
   contention check were turned away by the platform before any function ran (1,027 of 2,027
   before) and were sent again with the same `Idempotency-Key`.

@@ -6,10 +6,12 @@ is caught by the reconciler, a message that can not be processed goes to a dead-
 Every one of those mechanisms fails quietly on purpose. This document is about what was missing:
 a way for a person to find out that one of them is in use, and to see what happened.
 
-**None of this has been run on AWS yet.** The stack synthesizes, the handlers were run locally
-and their output checked, and the tests below read the synthesized template. No alarm has fired,
-no metric has been seen in CloudWatch, no trace has been opened. The places that depend most on
-how AWS behaves say "not yet run on AWS" again.
+**Run on AWS once** (2026-12-22, one deployment in an account limited to 10 concurrent
+executions, looked at after about 12,000 requests of load, then destroyed). Seen there: CloudWatch extracts the
+metrics from the log lines, the 15 alarms and the dashboard are created, traces arrive, a query
+from this document runs in Logs Insights, and `cdk destroy` removes the log groups. Not seen: an
+alarm changing state (none had reason to, and none was made to), a dead-letter redrive, and
+anything in a lab account. The places that depend on those say "not yet run on AWS".
 
 * [What was wrong, and what changed](#what-was-wrong-and-what-changed)
 * [Logs](#logs)
@@ -86,8 +88,8 @@ puts a secret into an exception, but a library could.
 ### Asking questions
 
 In CloudWatch Logs Insights, select the log groups whose names start with
-`/aws/lambda/SpaceBook-` (there are 33, one per function). The field names below are the ones
-the handlers write; the queries themselves were not yet run on AWS.
+`/aws/lambda/SpaceBook-` (one per function). The field names below are the ones the handlers
+write. The per-route query was run on AWS; the others were not.
 
 Requests that failed on our side, newest first:
 
@@ -390,11 +392,11 @@ so this shows that the assertions bite, not that nothing is missing.
 
 ## What is still missing
 
-* **Nothing has run on AWS.** In particular: that CloudWatch extracts the metrics from the lines
-  (the specification allows a metric without dimensions; it has not been seen to work here),
-  that each alarm changes state when it should, that Logs Insights accepts the queries as
-  written, that the role of a lab account may write to the new log groups, and that
-  `cdk destroy` leaves no log group behind.
+* **No alarm has been seen to fire.** On AWS all fifteen were OK after the first load test, in
+  which the reconciler applied nothing and no record failed, so that says the thresholds do not
+  trip on a healthy system and nothing about whether they trip on a broken one. Also not seen
+  there: the dead-letter redrive, and whether the role of a lab account may write to the new
+  log groups.
 * **Requests that API Gateway answers itself leave no request line.** A rejected token leaves
   the authorizer's line. A request without a token (401), a throttled one (429) and one whose
   function could not be invoked (5XX) are counted by API Gateway's metrics and nothing else.

@@ -159,8 +159,8 @@ docker run -d --name spacebook-ddb -p 8000:8000 amazon/dynamodb-local -jar Dynam
 python -m pytest tests
 ```
 
-63 tests for what this document covers (106 with those of
-[ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md)). They run the real handlers against DynamoDB Local, which is the real engine for
+63 tests for what this document covers, of 239 in the suite (the rest belong to
+[ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md), [OPERATIONS.md](OPERATIONS.md) and the load test). They run the real handlers against DynamoDB Local, which is the real engine for
 conditional writes, transactions and streams. The rest of AWS is replaced by small in-process
 stand-ins (`backend/local/runtime.py`) that keep the delivery guarantees the code has to cope
 with: at-least-once stream delivery with retries, a queue that redelivers, and named one-time
@@ -360,10 +360,14 @@ service; the other is what happens in the first two minutes of a deployment.
   The web app shows appointment times as written and compares against the UTC instants, but its
   date picker and "is this slot in the past" check still use the browser's own zone.
 * **One 30-minute grid, bookings within one day, at most four hours.**
-* **The summary counter is a hot item.** Every event updates it in a transaction. This was not
-  load-tested on AWS; the consumer's concurrency is capped as a precaution.
-* **Throughput on AWS was not measured.** The account's limit of 10 concurrent executions makes
-  any such number a measurement of the limit.
+* **The summary counter is a hot item.** Every event updates it in a transaction, and the
+  consumer's concurrency is capped as a precaution. In the first load test on AWS (up to about 14
+  bookings and cancellations a second) no event failed and nothing was dead-lettered; it was not
+  checked at the higher rates.
+* **Throughput on AWS was measured only up to the account's limit** of 10 concurrent executions:
+  every request answered up to 60 a second, the platform refusing the excess beyond that
+  ([backend/bench/LOAD_TEST.md](backend/bench/LOAD_TEST.md#on-aws)). What the application could
+  carry above that is not known.
 * **Local performance numbers are relative.** One machine, an emulated database, Python threads
   as clients. Only the "On AWS" table was measured on AWS, with small samples (10 to 20 per check).
 * **Reminders exist only in the web app**, which shows one for a booking that starts within ten
