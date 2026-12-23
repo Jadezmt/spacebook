@@ -4,14 +4,31 @@ import json
 import traceback
 from decimal import Decimal
 
+from common import config
 from common.db import TransactionBusy
 from common.errors import ApiError
 
-CORS_HEADERS = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type,Authorization,Idempotency-Key",
-    "Content-Type": "application/json",
-}
+ALLOW_HEADERS = "Content-Type,Authorization,Idempotency-Key"
+
+
+def cors_headers(origin: str = "") -> dict:
+    """
+    The headers that let a page read an answer, for a request from `origin`.
+
+    Only the origins the deployment lists are ever named (config.web_origins), never "*": the
+    request's own origin if it is on the list, otherwise the first of the list, which a browser
+    on any other page takes as a refusal. API Gateway follows the same rule for preflight
+    requests; for the answers it produces itself (a rejected token, throttling) it can only
+    name a fixed origin, the first.
+    """
+    allowed = config.web_origins()
+    headers = {
+        "Access-Control-Allow-Origin": origin if origin in allowed else allowed[0],
+        "Access-Control-Allow-Headers": ALLOW_HEADERS,
+    }
+    if len(allowed) > 1:
+        headers["Vary"] = "Origin"      # the answer differs by origin, so a cache must not share it
+    return headers
 
 
 def _plain(value):
@@ -23,7 +40,7 @@ def _plain(value):
 
 
 def respond(status: int, body: dict) -> dict:
-    return {"statusCode": status, "headers": CORS_HEADERS, "body": json.dumps(body, default=_plain)}
+    return {"statusCode": status, "headers": {"Content-Type": "application/json"}, "body": json.dumps(body, default=_plain)}
 
 
 def body_of(event: dict) -> dict:
@@ -51,9 +68,26 @@ def query_parameter(event: dict, name: str) -> str:
     return (event.get("queryStringParameters") or {}).get(name, "") or ""
 
 
+def with_cors(handler):
+    """
+    Put the CORS headers for the request's origin on whatever the handler answers. `api` does
+    this for every handler it wraps; the older handlers that build their responses by hand use
+    it directly.
+    """
+
+    @functools.wraps(handler)
+    def wrapped(event, context):
+        reply = handler(event, context)
+        reply["headers"] = {**(reply.get("headers") or {}), **cors_headers(header(event, "Origin"))}
+        return reply
+
+    return wrapped
+
+
 def api(handler):
     """Turn ApiError into its HTTP response, and anything unexpected into a logged 500."""
 
+    @with_cors
     @functools.wraps(handler)
     def wrapped(event, context):
         try:

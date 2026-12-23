@@ -30,9 +30,47 @@ MAX_LOGIN_ATTEMPTS = 5       # wrong passwords per account ...
 LOGIN_WINDOW_MINUTES = 15    # ... within this long
 MIN_PASSWORD_LENGTH = 8
 
+# Links sent by mail (see common/users.py). Each works once.
+RESET_TOKEN_MINUTES = 30     # a password-reset link
+VERIFY_TOKEN_HOURS = 24      # a link that confirms an email address
+MAX_RESET_MAILS = 3          # reset mails per account ...
+MAX_VERIFY_MAILS = 3         # ... and confirmation mails per account ...
+MAIL_WINDOW_MINUTES = 60     # ... within this long
+# A reset request is answered no sooner than this after it arrived, whatever it had to do, so
+# that the time it takes does not tell whether the address has an account.
+RESET_REQUEST_FLOOR_SECONDS = float(os.environ.get("RESET_REQUEST_FLOOR_SECONDS", "1.0"))
+
+# Where the web app is served when the deployment does not say: the frontend's dev server.
+DEFAULT_WEB_ORIGIN = "http://localhost:5173"
+
 
 def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
+
+
+def web_origins() -> list:
+    """
+    The origins whose pages may call the API (`-c webOrigin=...` at deployment, comma-separated).
+    The first one is the address of the web app that links in mails point to.
+    """
+    listed = [origin.strip().rstrip("/") for origin in _env("WEB_ORIGINS", "").split(",")]
+    return [origin for origin in listed if origin] or [DEFAULT_WEB_ORIGIN]
+
+
+def mail_from() -> str:
+    """The address mail is sent from (`-c mailFrom=...`), or "" when the deployment sends none."""
+    return _env("MAIL_FROM", "").strip()
+
+
+def require_verified_email() -> bool:
+    """
+    Whether an account must have confirmed its email address before it may book. On by default
+    where mail can be sent, off where it can not: without a sender nobody could ever confirm.
+    """
+    setting = _env("REQUIRE_VERIFIED_EMAIL", "").strip().lower()
+    if setting in ("true", "false"):
+        return setting == "true"
+    return bool(mail_from())
 
 
 def bookings_table() -> str:

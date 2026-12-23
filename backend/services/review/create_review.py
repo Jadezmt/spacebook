@@ -7,6 +7,8 @@ from decimal import Decimal
 import boto3
 from boto3.dynamodb.conditions import Key
 
+from common.http import with_cors
+
 dynamodb = boto3.resource("dynamodb")
 review_table = dynamodb.Table(os.environ["TABLE_NAME"])
 sns_client = boto3.client("sns")
@@ -15,12 +17,12 @@ booking_table = dynamodb.Table(os.environ["BOOKING_TABLE_NAME"])
 space_table = dynamodb.Table(os.environ["SPACE_TABLE_NAME"])
 
 CORS_HEADERS = {
-    "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "Content-Type,Authorization",
     "Content-Type": "application/json",
 }
 
 
+@with_cors
 def handler(event, context):
     try:
         body = json.loads(event.get("body", "{}"))
