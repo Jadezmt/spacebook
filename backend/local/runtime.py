@@ -9,6 +9,7 @@ to cope with:
                                    redelivers on failure (at least once, in order)
     SNS -> SQS -> Lambda           LocalQueue: at-least-once delivery with optional duplicates
     EventBridge Scheduler          LocalScheduler: named one-time timers, fired by the test or a ticker
+    Amazon SES                     LocalMailbox: keeps every message it is handed, for the tests to read
 
 Tables are created from the synthesized CloudFormation template, so the keys, indexes and streams
 under test are exactly the ones the stack deploys.
@@ -42,7 +43,14 @@ os.environ.update({
     # Stand-ins for the two Secrets Manager secrets. Never used outside this machine.
     "AUTH_SECRET": "local-only-token-signing-key-0123456789abcdef",
     "CHECKIN_KEY": "local-only-checkin-code-key-0123456789abcdef",
+    # Mail is "sent" from this address into the LocalMailbox. Should a message ever be sent while
+    # no stand-in is plugged in, the request goes to this machine and fails; it can not reach SES.
+    "MAIL_FROM": "no-reply@spacebook.local",
+    "AWS_ENDPOINT_URL_SES": ENDPOINT,
 })
+# Having a sender would turn this on (see common/config.py). Locally it is opt-in, so that the
+# demo accounts and the tests that do not care about it can book.
+os.environ.setdefault("REQUIRE_VERIFIED_EMAIL", "false")
 if str(BACKEND / "services") not in sys.path:
     sys.path.insert(0, str(BACKEND / "services"))
 
@@ -157,6 +165,39 @@ class LocalScheduler:
             deadline.handler(payload, None)
             self.fired += 1
         return len(payloads)
+
+
+class LocalMailbox:
+    """
+    Stands in for Amazon SES: `send_email` is the call the code makes. Nothing leaves the
+    process; every message is kept in `sent` as {"from", "to", "subject", "text"}.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.sent = []
+        self.fail_send = 0             # make the next N sends fail (the address is rejected, SES is down)
+        self.echo = False              # the dev server prints each message, so its link can be opened
+
+    def send_email(self, **kwargs):
+        message = {
+            "from": kwargs["Source"],
+            "to": kwargs["Destination"]["ToAddresses"][0],
+            "subject": kwargs["Message"]["Subject"]["Data"],
+            "text": kwargs["Message"]["Body"]["Text"]["Data"],
+        }
+        with self._lock:
+            if self.fail_send > 0:
+                self.fail_send -= 1
+                raise _error("MessageRejected", "SendEmail")
+            self.sent.append(message)
+        if self.echo:
+            print(f"\n--- mail to {message['to']}: {message['subject']}\n{message['text']}---", flush=True)
+        return {"MessageId": "local"}
+
+    def to(self, address: str) -> list:
+        with self._lock:
+            return [message for message in self.sent if message["to"] == address]
 
 
 class LocalQueue:
@@ -309,6 +350,7 @@ class LocalStack:
         self._generation_lock = threading.Lock()
         self.scheduler = LocalScheduler()
         self.queue = LocalQueue(self, consumers=consumers, duplicate_rate=duplicate_rate, seed=seed)
+        self.mailbox = LocalMailbox()
         self.pumps = []
         self.threads = []
 
@@ -323,6 +365,7 @@ class LocalStack:
         aws.reset()
         aws.override("scheduler", self.scheduler)
         aws.override("sns", self.queue)
+        aws.override("ses", self.mailbox)
         self.pumps = [
             StreamPump(self, config.bookings_table(), on_booking_change.handler),
             StreamPump(self, config.slots_table(), promote.handler),
