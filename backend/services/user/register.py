@@ -7,4 +7,5 @@ from common.http import api, body_of, respond
 def handler(event, context):
     body = body_of(event)
     user = users.register(body.get("name"), body.get("email"), body.get("password"))
-    return respond(201, {name: user[name] for name in ("userId", "name", "email", "createdAt")})
+    shown = ("userId", "name", "email", "createdAt", "emailVerified", "verificationMailSent")
+    return respond(201, {name: user[name] for name in shown})

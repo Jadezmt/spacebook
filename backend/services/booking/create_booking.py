@@ -1,5 +1,5 @@
 """POST /bookings — book a time range. Send an Idempotency-Key header to make retries safe."""
-from common import auth, bookings, slots, spaces
+from common import auth, bookings, slots, spaces, users
 from common.errors import ApiError
 from common.http import api, body_of, header, respond
 
@@ -7,6 +7,7 @@ from common.http import api, body_of, header, respond
 @api
 def handler(event, context):
     who = auth.principal(event)      # the booking is for whoever is signed in, whatever the body says
+    users.require_verified(who.user_id)
     body = body_of(event)
     space_id = str(body.get("spaceId", "")).strip()
     if not space_id or not body.get("startTime") or not body.get("endTime"):

@@ -72,3 +72,20 @@ class CodeRequired(ApiError):
 class WrongCode(ApiError):
     status = 403
     code = "WRONG_CODE"
+
+
+class EmailNotVerified(ApiError):
+    """The deployment lets only accounts with a confirmed email address do this."""
+    status = 403
+    code = "EMAIL_NOT_VERIFIED"
+
+
+class InvalidLink(ApiError):
+    """A link from a mail that is wrong, used or out of date. The answer does not say which."""
+    code = "INVALID_LINK"
+
+
+class MailUnavailable(ApiError):
+    """The mail the caller asked for could not be handed to the mail service."""
+    status = 503
+    code = "MAIL_UNAVAILABLE"

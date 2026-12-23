@@ -8,17 +8,49 @@ Users table items:
                          It is what makes an email address unique: the table's key is the user id,
                          so a condition on the account item alone can not stop two registrations
                          with the same address.
+
+Links sent by mail (reset a password, confirm an address) carry a token `<userId>.<secret>`; the
+secret is 32 random bytes. The account keeps the SHA-256 of the secret and the epoch second it
+stops working, never the secret itself, so reading the table does not give anyone a usable link.
+A token is used up by one conditional write that requires the stored hash to be the token's and
+removes it: of two uses at the same moment, one finds it gone.
+
+    resetTokenHash,  resetTokenExpires     the one password-reset link that currently works
+    verifyTokenHash, verifyTokenExpires    the one confirmation link that currently works
+    emailVerified                          the address was confirmed; absent on older accounts,
+                                           which counts as not confirmed
+    resetRequests,   resetWindowEnds       reset mails asked for in the current window
+    verifyRequests,  verifyWindowEnds      confirmation mails asked for in the current window
 """
+import hashlib
+import hmac
 import re
+import secrets
+import time
 import uuid
 from datetime import timedelta
+from urllib.parse import quote
 
 from botocore.exceptions import ClientError
 
-from common import auth, aws, clock, config, db
-from common.errors import ApiError, Conflict, Forbidden, NotFound, TooManyAttempts, Unauthenticated
+from common import auth, aws, clock, config, db, mail
+from common.errors import (
+    ApiError,
+    Conflict,
+    EmailNotVerified,
+    Forbidden,
+    InvalidLink,
+    MailUnavailable,
+    NotFound,
+    TooManyAttempts,
+    Unauthenticated,
+)
 
-PRIVATE = ("passwordHash", "loginAttempts", "loginWindowEnds", "tokenVersion")
+PRIVATE = (
+    "passwordHash", "loginAttempts", "loginWindowEnds", "tokenVersion",
+    "resetTokenHash", "resetTokenExpires", "resetRequests", "resetWindowEnds",
+    "verifyTokenHash", "verifyTokenExpires", "verifyRequests", "verifyWindowEnds",
+)
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -27,7 +59,9 @@ def _marker(email: str) -> str:
 
 
 def public(user: dict) -> dict:
-    return {name: value for name, value in user.items() if name not in PRIVATE}
+    shown = {name: value for name, value in user.items() if name not in PRIVATE}
+    shown["emailVerified"] = bool(user.get("emailVerified"))
+    return shown
 
 
 def get(user_id: str):
@@ -81,14 +115,21 @@ def register(name, email, password) -> dict:
     taken = Conflict("An account with this email already exists", reason="EMAIL_TAKEN")
     if by_email(email):
         raise taken
+    user_id = str(uuid.uuid4())
+    token, link = _new_link(user_id, VERIFY)
     user = {
-        "userId": str(uuid.uuid4()),
+        "userId": user_id,
         "email": email,
         "name": name,
         "passwordHash": auth.hash_password(password),
         "role": "user",
         "tokenVersion": 0,
         "createdAt": clock.iso(clock.now()),
+        "emailVerified": False,
+        **link,
+        # The mail sent below is the first of this window's confirmation mails.
+        "verifyRequests": 1,
+        "verifyWindowEnds": clock.epoch() + config.MAIL_WINDOW_MINUTES * 60,
     }
     table = config.users_table()
     try:
@@ -102,7 +143,7 @@ def register(name, email, password) -> dict:
         ])
     except db.TransactionFailed:
         raise taken from None
-    return public(user)
+    return dict(public(user), verificationMailSent=_mail_link(email, VERIFY, token))
 
 
 # ───────────────────────── signing in ─────────────────────────
@@ -186,6 +227,8 @@ def login(email, password) -> dict:
         "name": user["name"],
         "email": user["email"],
         "role": user.get("role", "user"),
+        "emailVerified": bool(user.get("emailVerified")),
+        "emailVerification": verification_mode(),
     }
 
 
@@ -204,9 +247,16 @@ def _write_marker(user: dict) -> None:
 # ───────────────────────── changing an account ─────────────────────────
 
 def update(user_id: str, changes: dict) -> dict:
-    """Change name, email or password. Returns the account and whether its tokens were revoked."""
+    """
+    Change name, email or password. Returns the account and whether its tokens were revoked.
+
+    A new address or a new password needs the current password: a reset link goes to whatever
+    address the account has, so whoever could change the address with a borrowed session alone
+    could then take the account for good. A new address is unconfirmed until its own link is
+    opened, and the links mailed to the old address stop working in the same transaction.
+    """
     user = require(user_id)
-    sets, values, names = [], {}, {}
+    sets, values, names, removes = [], {}, {}, []
     name = str(changes.get("name") or "").strip()
     if name and name != user.get("name"):
         if len(name) > 100:
@@ -224,10 +274,12 @@ def update(user_id: str, changes: dict) -> dict:
 
     revoked = False
     update = ""
-    if changes.get("newPassword"):
+    if new_email or changes.get("newPassword"):
         matches, _ = auth.check_password(str(changes.get("currentPassword") or ""), user.get("passwordHash", ""))
         if not matches:
             raise Forbidden("Current password is incorrect")
+        removes += ["resetTokenHash", "resetTokenExpires"]
+    if changes.get("newPassword"):
         sets.append("passwordHash = :hash")
         values[":hash"] = auth.hash_password(_clean_password(changes["newPassword"]))
         # Tokens carry the version they were issued under; raising it signs every device out.
@@ -237,6 +289,21 @@ def update(user_id: str, changes: dict) -> dict:
 
     if not sets:
         raise ApiError("No fields to update")
+    token = None
+    if new_email:
+        if by_email(new_email):
+            raise Conflict("Email already in use", reason="EMAIL_TAKEN")
+        # Each new address is sent a mail, so changing it draws on the same allowance as asking
+        # for the confirmation again.
+        if not _reserve(user_id, VERIFY):
+            raise TooManyAttempts("Too many confirmation mails for this account. Try again later.")
+        token, link = _new_link(user_id, VERIFY)
+        sets += ["emailVerified = :unverified", "verifyTokenHash = :link", "verifyTokenExpires = :linkEnds"]
+        values.update({
+            ":unverified": False, ":link": link["verifyTokenHash"], ":linkEnds": link["verifyTokenExpires"],
+        })
+    if removes:
+        update += " REMOVE " + ", ".join(removes)
     table = config.users_table()
     values[":was"] = user["email"]
     operation = {
@@ -250,8 +317,6 @@ def update(user_id: str, changes: dict) -> dict:
         operation["ExpressionAttributeNames"] = names
     operations = [{"Update": operation}]
     if new_email:
-        if by_email(new_email):
-            raise Conflict("Email already in use", reason="EMAIL_TAKEN")
         operations += [
             {"Put": {
                 "TableName": table,
@@ -266,4 +331,227 @@ def update(user_id: str, changes: dict) -> dict:
         if new_email and failure.failed(1):
             raise Conflict("Email already in use", reason="EMAIL_TAKEN") from None
         raise Conflict("The account was changed at the same time, try again") from None
+    if new_email:
+        _mail_link(new_email, VERIFY, token)
     return dict(public(require(user_id)), signedOut=revoked)
+
+
+# ───────────────────────── links sent by mail ─────────────────────────
+
+RESET, VERIFY = "reset", "verify"
+
+# kind: (page of the web app, seconds the link works, mails per window, subject, text)
+_LINKS = {
+    RESET: (
+        "reset-password", config.RESET_TOKEN_MINUTES * 60, config.MAX_RESET_MAILS,
+        "Reset your SpaceBook password",
+        "Someone asked to reset the password of the SpaceBook account with this email address.\n\n"
+        "To choose a new password, open this link:\n\n{link}\n\n"
+        f"It works once, for {config.RESET_TOKEN_MINUTES} minutes. If it was not you, ignore this mail: "
+        "the password stays as it is.\n",
+    ),
+    VERIFY: (
+        "verify-email", config.VERIFY_TOKEN_HOURS * 3600, config.MAX_VERIFY_MAILS,
+        "Confirm your SpaceBook email address",
+        "This email address was given for a SpaceBook account.\n\n"
+        "To confirm that it is yours, open this link:\n\n{link}\n\n"
+        f"It works once, for {config.VERIFY_TOKEN_HOURS} hours. If it was not you, ignore this mail: "
+        "the address is not confirmed unless the link is opened.\n",
+    ),
+}
+
+_INVALID = "This link is not valid or has expired. Ask for a new one."
+
+
+def _digest(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def _new_link(user_id: str, kind: str):
+    """(the token to mail, the attributes to store for it)."""
+    secret = secrets.token_urlsafe(32)
+    stored = {f"{kind}TokenHash": _digest(secret), f"{kind}TokenExpires": clock.epoch() + _LINKS[kind][1]}
+    return f"{user_id}.{secret}", stored
+
+
+def _parse(token):
+    """(user id, hash of the secret) of a token from a link, whoever made it."""
+    user_id, _, secret = (token if isinstance(token, str) else "").rpartition(".")
+    if not user_id or not secret or len(token) > 500:
+        raise InvalidLink(_INVALID)
+    return user_id, _digest(secret)
+
+
+def _mail_link(address: str, kind: str, token: str) -> bool:
+    """
+    Mail the link. It points at the web app and carries the token after the "#": that part of
+    an address stays in the browser, so it is not sent to the server that hosts the app and does
+    not end up in its access log. The text contains nothing the account's owner typed.
+    """
+    page, _, _, subject, text = _LINKS[kind]
+    link = f"{config.web_origins()[0]}/{page}#token={quote(token, safe='')}"
+    return mail.send(address, subject, text.format(link=link))
+
+
+def _reserve(user_id: str, kind: str) -> bool:
+    """
+    Count one mail of this kind against the account before anything is sent, and say whether
+    the window's allowance covers it. Counting first, with a conditional write, is what holds
+    the limit when many requests arrive together: each one that gets a True has its own place
+    in the count, so at most the allowed number go on to send.
+    """
+    count, window = f"{kind}Requests", f"{kind}WindowEnds"
+    now = clock.epoch()
+    table, key = config.users_table(), {"userId": user_id}
+    try:
+        aws.ddb().update_item(
+            TableName=table, Key=key,
+            UpdateExpression="SET #count = :one, #window = :ends",
+            ConditionExpression="attribute_exists(userId) AND (attribute_not_exists(#window) OR #window <= :now)",
+            ExpressionAttributeNames={"#count": count, "#window": window},
+            ExpressionAttributeValues={":one": 1, ":now": now, ":ends": now + config.MAIL_WINDOW_MINUTES * 60},
+        )
+        return True
+    except ClientError as error:
+        if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+    try:
+        aws.ddb().update_item(
+            TableName=table, Key=key,
+            UpdateExpression="ADD #count :one",
+            ConditionExpression="#count < :max",
+            ExpressionAttributeNames={"#count": count},
+            ExpressionAttributeValues={":one": 1, ":max": _LINKS[kind][2]},
+        )
+        return True
+    except ClientError as error:
+        if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        return False
+
+
+def _issue(user: dict, kind: str):
+    """
+    Replace the account's link of this kind and return the new token, or None if the account's
+    address changed since `user` was read: the mail would go to an address that is no longer
+    the account's.
+    """
+    token, stored = _new_link(user["userId"], kind)
+    try:
+        aws.ddb().update_item(
+            TableName=config.users_table(), Key={"userId": user["userId"]},
+            UpdateExpression="SET #hash = :hash, #ends = :ends",
+            ConditionExpression="email = :email",
+            ExpressionAttributeNames={"#hash": f"{kind}TokenHash", "#ends": f"{kind}TokenExpires"},
+            ExpressionAttributeValues={
+                ":hash": stored[f"{kind}TokenHash"], ":ends": stored[f"{kind}TokenExpires"], ":email": user["email"],
+            },
+        )
+    except ClientError as error:
+        if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        return None
+    return token
+
+
+def _consume(token, kind: str, update: str, values: dict) -> None:
+    """
+    Apply `update` to the account the token names, on condition that the token is the one the
+    account holds and has not run out; the update removes it. Every way this can fail (no such
+    account, another token, a used one, an old one) gives the same refusal.
+    """
+    user_id, digest = _parse(token)
+    try:
+        aws.ddb().update_item(
+            TableName=config.users_table(), Key={"userId": user_id},
+            UpdateExpression=update,
+            ConditionExpression="#hash = :token AND #ends > :now",
+            ExpressionAttributeNames={"#hash": f"{kind}TokenHash", "#ends": f"{kind}TokenExpires"},
+            ExpressionAttributeValues={":token": digest, ":now": clock.epoch(), **values},
+        )
+    except ClientError as error:
+        if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        raise InvalidLink(_INVALID) from None
+
+
+# ───────────────────────── a forgotten password ─────────────────────────
+
+def request_password_reset(email) -> None:
+    """
+    Mail a reset link to the address, if it has an account. The caller learns nothing either
+    way: there is one answer, and it is given no sooner than a fixed time after the request
+    arrived, whether an account was found, a mail was sent or the allowance was used up.
+    """
+    began = time.monotonic()
+    email = _clean_email(email)
+    try:
+        user = by_email(email)
+        # An account found through the index may have moved to another address since.
+        if user and user["email"] == email and _reserve(user["userId"], RESET):
+            token = _issue(user, RESET)
+            if token:
+                _mail_link(email, RESET, token)
+    finally:
+        time.sleep(max(0.0, config.RESET_REQUEST_FLOOR_SECONDS - (time.monotonic() - began)))
+
+
+def reset_password(token, new_password) -> None:
+    """
+    Set a new password with the token from a reset link. Every existing sign-in ends, the
+    wrong-password count is cleared, and the address counts as confirmed: the token arrived
+    by mail there.
+    """
+    password = _clean_password(new_password)
+    user_id, digest = _parse(token)
+    # Hashing is the expensive step; a token that is plainly not the account's does not get it.
+    user = get(user_id) or {}
+    if not hmac.compare_digest(str(user.get("resetTokenHash", "")), digest):
+        raise InvalidLink(_INVALID)
+    _consume(
+        token, RESET,
+        "SET passwordHash = :hash, emailVerified = :yes ADD tokenVersion :one "
+        "REMOVE resetTokenHash, resetTokenExpires, verifyTokenHash, verifyTokenExpires, loginAttempts, loginWindowEnds",
+        {":hash": auth.hash_password(password), ":yes": True, ":one": 1},
+    )
+
+
+# ───────────────────────── a confirmed address ─────────────────────────
+
+def verification_mode() -> str:
+    """What the web app tells an unconfirmed account: "required" to book, "optional", or "off" (no mail is sent)."""
+    if config.require_verified_email():
+        return "required"
+    return "optional" if config.mail_from() else "off"
+
+
+def verify_email(token) -> None:
+    _consume(token, VERIFY, "SET emailVerified = :yes REMOVE verifyTokenHash, verifyTokenExpires", {":yes": True})
+
+
+def resend_verification(user_id: str) -> dict:
+    user = require(user_id)
+    if user.get("emailVerified"):
+        return {"emailVerified": True, "sent": False}
+    if not _reserve(user_id, VERIFY):
+        raise TooManyAttempts("Too many confirmation mails for this account. Try again later.")
+    token = _issue(user, VERIFY)
+    if not token:
+        raise Conflict("The account was changed at the same time, try again")
+    if not _mail_link(user["email"], VERIFY, token):
+        raise MailUnavailable("The confirmation mail could not be sent")
+    return {"emailVerified": False, "sent": True}
+
+
+def require_verified(user_id: str) -> None:
+    """
+    Refuse unless the caller's address is confirmed, where the deployment asks for that.
+
+    Read from the table at the moment of the request, not passed on by the authorizer: its
+    answer is cached per token for minutes, and someone who has just opened the link in their
+    mail would be told for that long that they had not.
+    """
+    if not config.require_verified_email():
+        return
+    if not (get(user_id) or {}).get("emailVerified"):
+        raise EmailNotVerified("Confirm your email address before booking: open the link we sent you")

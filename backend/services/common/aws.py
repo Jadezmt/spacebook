@@ -2,7 +2,7 @@
 AWS clients, created once per container.
 
 The DynamoDB client is the resource-level one, so items go in and out as plain Python values.
-`override` lets the local runtime and the tests plug in stand-ins for the scheduler and SNS.
+`override` lets the local runtime and the tests plug in stand-ins for the scheduler, SNS and SES.
 """
 import boto3
 from botocore.config import Config
@@ -31,6 +31,10 @@ def sns():
 
 def secrets():
     return _get("secrets", lambda: boto3.client("secretsmanager"))
+
+
+def ses():
+    return _get("ses", lambda: boto3.client("ses"))
 
 
 def override(name: str, client) -> None:
