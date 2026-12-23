@@ -1,8 +1,9 @@
 """Check-in, no-show release and completion: driven by per-booking timers, safe against races."""
 from concurrent.futures import ThreadPoolExecutor
 
+from common import clock
 from lifecycle import deadline
-from tests.support import DAY
+from tests.support import DAY, instant
 
 
 def test_a_booking_that_is_checked_into_completes_at_its_end_time(api, stack, time):
@@ -52,7 +53,7 @@ def test_check_in_is_only_possible_inside_its_window(api, time):
 def test_a_booking_made_after_the_slot_started_gets_five_minutes_from_then(api, stack, time):
     time.set(f"{DAY}T09:12:00")
     booking = api.booked("alice", "09:00", "10:00")
-    assert booking["checkInDeadline"] == f"{DAY}T09:17:00"
+    assert booking["checkInDeadline"] == instant("09:17")
     time.set(f"{DAY}T09:16:00")
     stack.settle()
     assert api.booking(booking["bookingId"])["status"] == "confirmed"
@@ -66,7 +67,7 @@ def test_timers_are_armed_from_the_table_and_removed_when_no_longer_needed(api, 
     stack.settle()
     assert set(stack.scheduler.schedules) == {f"noshow-{booking['bookingId']}"}
     when, payload = stack.scheduler.schedules[f"noshow-{booking['bookingId']}"]
-    assert when.isoformat() == f"{DAY}T09:05:00"
+    assert clock.iso(when) == instant("09:05")
     assert payload == {"kind": "noshow", "bookingId": booking["bookingId"]}
 
     api.cancel(booking["bookingId"])

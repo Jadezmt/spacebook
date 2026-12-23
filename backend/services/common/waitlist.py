@@ -121,8 +121,8 @@ def for_user(user_id: str, only_open: bool = True) -> list:
         ExpressionAttributeValues={":u": user_id},
     )
     if only_open:
-        now_iso = clock.iso(clock.now())
-        entries = [e for e in entries if e["status"] in OPEN and e["endTime"] > now_iso]
+        now = clock.now()
+        entries = [e for e in entries if e["status"] in OPEN and slots.parse(e["endTime"]) > now]
     return sorted(entries, key=lambda e: e["startTime"])
 
 

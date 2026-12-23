@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { apiFetch } from '../api';
+import { checkInDeadlineOf, startOf } from '../bookingTimes';
 
 export default function Bookings({ onDismiss, onNotificationsUpdate }) {
   const [bookings, setBookings] = useState([]);
@@ -41,8 +42,8 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
           }
           
           if (b.status === 'confirmed' && !b.checkedIn) {
-            const startTime = new Date(b.startTime);
-            const expirationTime = new Date(startTime.getTime() + 5 * 60000);
+            const startTime = startOf(b);
+            const expirationTime = checkInDeadlineOf(b);
             
             // If the 5 minute check-in window has passed, treat it as released locally
             if (dNow > expirationTime) {
@@ -263,8 +264,7 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
     let isFakeReleased = false;
 
     if (currentStatus === 'confirmed' && !b.checkedIn) {
-      const startTime = new Date(b.startTime);
-      const expirationTime = new Date(startTime.getTime() + 5 * 60000);
+      const expirationTime = checkInDeadlineOf(b);
       
       if (now > expirationTime) {
         currentStatus = 'released';
@@ -283,7 +283,7 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
     if (currentStatus === 'confirmed' || currentStatus === 'checked_in') {
       active.push(computedBooking);
       
-      const startTime = new Date(b.startTime);
+      const startTime = startOf(b);
       const tenMinsFromNow = new Date(now.getTime() + 10 * 60000);
       // It is confirmed and still not expired. Show it if we are within 10 minutes prior to start time.
       if (currentStatus === 'confirmed' && startTime <= tenMinsFromNow && !b.checkedIn) {

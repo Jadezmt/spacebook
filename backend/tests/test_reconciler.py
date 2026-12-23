@@ -7,7 +7,7 @@ use the `quiet` fixture, where nothing reads the streams, which is exactly that 
 """
 from common import bookings, clock
 from lifecycle import sweep
-from tests.support import DAY
+from tests.support import DAY, instant
 
 
 def test_a_no_show_is_released_without_a_timer(quiet, time):
@@ -63,11 +63,11 @@ def test_the_index_only_holds_bookings_waiting_for_a_deadline(quiet, time):
     waiting = api.booked("alice", "09:00", "09:30")
     done = api.booked("bob", "10:00", "10:30")
     api.cancel(done["bookingId"])
-    assert api.booking(waiting["bookingId"])["deadlineAt"] == f"{DAY}T09:05:00"
+    assert api.booking(waiting["bookingId"])["deadlineAt"] == instant("09:05")
     assert "deadlineAt" not in api.booking(done["bookingId"])
 
     time.set(f"{DAY}T09:00:00")
     api.check_in(waiting["bookingId"])
-    assert api.booking(waiting["bookingId"])["deadlineAt"] == f"{DAY}T09:30:00", "now waiting for the session to end"
+    assert api.booking(waiting["bookingId"])["deadlineAt"] == instant("09:30"), "now waiting for the session to end"
     time.set(f"{DAY}T23:00:00")
     assert bookings.overdue(clock.now()) == [waiting["bookingId"]]

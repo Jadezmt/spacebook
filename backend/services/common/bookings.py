@@ -33,7 +33,11 @@ HOLDING = ("confirmed", "checked_in", "offered")  # statuses that own slot items
 DEADLINE_OF = {"confirmed": "checkInDeadline", "checked_in": "endTime", "offered": "offerExpiresAt"}
 
 
-def deadline_keys(moment_iso: str) -> dict:
+def deadline_keys(booking: dict, status: str) -> dict:
+    """Where `booking` sits in the deadline index while it is in `status`: the instant it is waiting for."""
+    name = DEADLINE_OF[status]
+    # endTime is an appointment (venue wall clock); the other two are stored as instants.
+    moment_iso = clock.iso(slots.parse(booking[name])) if name == "endTime" else booking[name]
     return {"deadlineDay": moment_iso[:10], "deadlineAt": moment_iso}
 
 
@@ -62,7 +66,7 @@ def _owned(booking: dict, by, admin_too: bool = True) -> None:
 
 def checkin_deadline(booking: dict):
     if booking.get("checkInDeadline"):
-        return slots.parse(booking["checkInDeadline"])
+        return clock.parse(booking["checkInDeadline"])
     return slots.parse(booking["startTime"]) + timedelta(minutes=config.CHECKIN_GRACE_MINUTES)
 
 
@@ -147,6 +151,8 @@ def new_item(booking_id, user_id, space, start, end, status, now, **extra) -> di
         "spaceType": space.get("type", ""),
         "startTime": slots.stored(start),
         "endTime": slots.stored(end),
+        "startAt": clock.iso(start),          # the same two moments as instants, for clients
+        "endAt": clock.iso(end),              # that are not in the venue's time zone
         "status": status,
         "checkedIn": False,
         "createdAt": now_iso,
@@ -154,7 +160,7 @@ def new_item(booking_id, user_id, space, start, end, status, now, **extra) -> di
     }
     item.update(extra)
     if status in DEADLINE_OF:
-        item.update(deadline_keys(item[DEADLINE_OF[status]]))
+        item.update(deadline_keys(item, status))
     return item
 
 
@@ -190,7 +196,7 @@ def create(user_id: str, space: dict, start, end, notes: str = "", idempotency_k
     now = clock.now()
     if end <= now:
         raise ApiError("That time has already passed")
-    if limited and start.date() > (now + timedelta(days=config.BOOKING_HORIZON_DAYS)).date():
+    if limited and slots.local_date(start) > slots.local_date(now + timedelta(days=config.BOOKING_HORIZON_DAYS)):
         raise ApiError(f"Bookings open {config.BOOKING_HORIZON_DAYS} days ahead")
     if idempotency_key:
         booking_id = str(uuid.uuid5(ID_NAMESPACE, f"{user_id}:{idempotency_key}"))
@@ -283,7 +289,7 @@ def _change(booking: dict, to: str, *, reason: str = "", sets: dict = None, cond
         entry["reason"] = reason
     sets = dict(sets or {})
     if to in DEADLINE_OF:
-        sets.update(deadline_keys(dict(booking, **sets)[DEADLINE_OF[to]]))
+        sets.update(deadline_keys(dict(booking, **sets), to))
     expression = "SET #s = :to, statusHistory = list_append(if_not_exists(statusHistory, :empty), :entry)"
     expression_values = {":from": booking["status"], ":to": to, ":entry": [entry], ":empty": []}
     for index, (name, value) in enumerate(sets.items()):

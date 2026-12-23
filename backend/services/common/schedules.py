@@ -36,8 +36,8 @@ def at(kind: str, booking_id: str, when) -> bool:
         aws.scheduler().create_schedule(
             Name=name_of(kind, booking_id),
             GroupName=_group(),
-            ScheduleExpression=f"at({when.strftime('%Y-%m-%dT%H:%M:%S')})",
-            ScheduleExpressionTimezone=os.environ.get("TZ", "UTC"),
+            ScheduleExpression=f"at({when.astimezone(clock.UTC).strftime('%Y-%m-%dT%H:%M:%S')})",
+            ScheduleExpressionTimezone="UTC",
             FlexibleTimeWindow={"Mode": "OFF"},
             ActionAfterCompletion="DELETE",
             Target={

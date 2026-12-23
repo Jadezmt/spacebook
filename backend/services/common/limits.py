@@ -24,9 +24,9 @@ an element that is not there changes nothing.
 `charged` is given back when a booking is cancelled before it starts. A no-show, or a
 cancellation after the start, gives back the time (`held`) but not the allowance.
 """
-from datetime import datetime, timedelta
+from datetime import timedelta
 
-from common import aws, config
+from common import aws, config, slots
 
 ACTIVE = "ACTIVE"
 
@@ -44,7 +44,7 @@ def _day_key(user_id: str, date: str) -> dict:
 
 
 def _expiry(date: str) -> int:
-    return int((datetime.fromisoformat(date) + timedelta(days=3)).timestamp())
+    return int((slots.parse(f"{date}T00:00:00") + timedelta(days=3)).timestamp())
 
 
 def too_many_slots(count: int) -> bool:

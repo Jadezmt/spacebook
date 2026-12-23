@@ -22,6 +22,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import random
 import secrets
 import statistics
@@ -32,7 +33,11 @@ import urllib.error
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+# Appointment times are the venue's wall clock; this must be the deployment's VENUE_TIMEZONE.
+VENUE = ZoneInfo(os.environ.get("VENUE_TIMEZONE", "America/Los_Angeles"))
 
 CLIENTS = 50
 ROUNDS = 20
@@ -67,6 +72,16 @@ def call(method: str, url: str, body=None, headers=None, token: str = ""):
     except ValueError:
         parsed = {"raw": payload.decode(errors="replace")[:200]}
     return status, parsed, time.perf_counter() - began, sent
+
+
+def venue_now() -> datetime:
+    """What the venue's clock shows now, as appointment times are written (no offset)."""
+    return datetime.now(VENUE).replace(tzinfo=None)
+
+
+def instant(text: str) -> datetime:
+    """A stored instant ("2026-04-20T16:05:00Z")."""
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 def refused(status: int, payload: dict) -> bool:
@@ -166,7 +181,7 @@ def slot_on(day: date, index: int):
 
 
 def running_slot():
-    now = datetime.now()
+    now = venue_now()
     minutes = (now.hour * 60 + now.minute) // 30 * 30
     start = now.replace(hour=minutes // 60, minute=minutes % 60, second=0, microsecond=0)
     return start.strftime("%Y-%m-%dT%H:%M:%S"), (start + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S")
@@ -186,7 +201,7 @@ def spread(values) -> dict:
 
 def access(api: str, accounts: Accounts, rooms: Rooms) -> dict:
     space = rooms.new("access")
-    start, end = slot_on(date.today() + timedelta(days=2), 0)
+    start, end = slot_on(venue_now().date() + timedelta(days=2), 0)
     alice, bob = accounts.session("alice"), accounts.session("bob")
     slot = {"spaceId": space, "startTime": start, "endTime": end}
     result = {}
@@ -244,7 +259,7 @@ def contention(api: str, accounts: Accounts, rooms: Rooms) -> dict:
     names = [f"load-{n}" for n in range(CLIENTS)]
     accounts.prepare(names)
     tokens = [accounts.token(name) for name in names]
-    base = date.today() + timedelta(days=3)
+    base = venue_now().date() + timedelta(days=3)
     winners, held, latencies, statuses, sent = [], [], [], {}, 0
     with ThreadPoolExecutor(CLIENTS) as pool:
         for round_number in range(ROUNDS):
@@ -277,7 +292,7 @@ def contention(api: str, accounts: Accounts, rooms: Rooms) -> dict:
 def idempotency(api: str, accounts: Accounts, rooms: Rooms, trials: int = 10) -> dict:
     """The same request sent 10 times at once with one key, `trials` times over."""
     space = rooms.new("idempotency")
-    base = date.today() + timedelta(days=4)
+    base = venue_now().date() + timedelta(days=4)
     outcomes, one_booking = {}, 0
     for trial in range(trials):
         token = accounts.token(f"retry-{trial}")
@@ -295,9 +310,11 @@ def idempotency(api: str, accounts: Accounts, rooms: Rooms, trials: int = 10) ->
 def limits(api: str, accounts: Accounts, rooms: Rooms, spaces: int = 12) -> dict:
     """One person asks for twelve rooms in the same instant."""
     made = [rooms.new(f"limits {n}") for n in range(spaces)]
-    day = date.today() + timedelta(days=5)
+    first_day = venue_now().date() + timedelta(days=5)
+    # A day of its own for each burst, so the second finds every room free.
+    second_day = first_day + timedelta(days=1)
 
-    def burst(name: str, slots: list) -> dict:
+    def burst(name: str, day, slots: list) -> dict:
         token = accounts.token(name)
         barrier = threading.Barrier(spaces)
 
@@ -319,8 +336,8 @@ def limits(api: str, accounts: Accounts, rooms: Rooms, spaces: int = 12) -> dict
                 "slots_counted": use.get("slotsUsed"), "active_counted": use.get("activeBookings")}
 
     return {
-        "twelve_rooms_at_twelve_times": burst("greedy", [slot_on(day, n) for n in range(spaces)]),
-        "twelve_rooms_at_the_same_time": burst("everywhere", [slot_on(day, 0)] * spaces),
+        "twelve_rooms_at_twelve_times": burst("greedy", first_day, [slot_on(first_day, n) for n in range(spaces)]),
+        "twelve_rooms_at_the_same_time": burst("everywhere", second_day, [slot_on(second_day, 0)] * spaces),
         "limits": {"bookings_at_a_time": 3, "rooms_at_one_time": 1},
     }
 
@@ -328,7 +345,7 @@ def limits(api: str, accounts: Accounts, rooms: Rooms, spaces: int = 12) -> dict
 def waitlist(api: str, accounts: Accounts, rooms: Rooms, repeats: int = 10) -> dict:
     space = rooms.new("waitlist")
     delays = []
-    base = date.today() + timedelta(days=6)
+    base = venue_now().date() + timedelta(days=6)
     for n in range(repeats):
         start, end = slot_on(base, n)
         holder, waiter = accounts.token(f"holder-{n}"), accounts.token(f"waiter-{n}")
@@ -394,17 +411,17 @@ def release(api: str, accounts: Accounts, rooms: Rooms, spaces: int = 5) -> dict
     if not made:
         return {"error": "could not book the current slot in any room"}
     delays = {}
-    deadline = max(datetime.fromisoformat(booking["checkInDeadline"]) for booking, _ in made.values())
-    print(f"  {len(made)} bookings made; waiting for their deadline at {deadline.time()} ...", flush=True)
-    while datetime.now() < deadline + timedelta(seconds=420) and len(delays) < len(made):
+    deadline = max(instant(booking["checkInDeadline"]) for booking, _ in made.values())
+    print(f"  {len(made)} bookings made; waiting for their deadline at {deadline.astimezone(VENUE).time()} ...", flush=True)
+    while datetime.now(timezone.utc) < deadline + timedelta(seconds=420) and len(delays) < len(made):
         for booking_id, (booking, token) in made.items():
             if booking_id in delays:
                 continue
             _, current, _, _ = steady("GET", f"{api}/bookings/{booking_id}", token=token)
             current = current.get("booking", current)
             if current.get("status") == "released":
-                at = datetime.fromisoformat(current["statusHistory"][-1]["at"])
-                delays[booking_id] = (at - datetime.fromisoformat(booking["checkInDeadline"])).total_seconds()
+                at = instant(current["statusHistory"][-1]["at"])
+                delays[booking_id] = (at - instant(booking["checkInDeadline"])).total_seconds()
         time.sleep(1)
     values = sorted(delays.values())
     return {"bookings": len(made), "released": len(values),

@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from local import runtime  # noqa: E402  (sets the environment and the import path)
-from common import auth, aws, clock  # noqa: E402
+from common import auth, aws, clock, slots  # noqa: E402
 
 auth.SCRYPT.update(n=2 ** 8, p=1)   # real password hashing takes a quarter of a second; tests do not need it
 
@@ -17,14 +17,16 @@ from tests.support import Api  # noqa: E402
 
 
 class FakeClock:
-    def __init__(self, moment: datetime):
-        self.moment = moment
+    """A clock the test moves. Times given without an offset are the venue's wall clock; with Z, UTC."""
+
+    def __init__(self, text: str):
+        self.set(text)
 
     def now(self) -> datetime:
         return self.moment
 
     def set(self, text: str) -> None:
-        self.moment = datetime.fromisoformat(text)
+        self.moment = clock.parse(text) if text.endswith("Z") else slots.parse(text)
 
     def advance(self, **delta) -> None:
         self.moment += timedelta(**delta)
@@ -32,7 +34,7 @@ class FakeClock:
 
 @pytest.fixture
 def time():
-    fake = FakeClock(datetime(2026, 4, 20, 8, 0, 0))  # a Monday, an hour before the first slot
+    fake = FakeClock("2026-04-20T08:00:00")  # a Monday, an hour before the first slot
     clock.set_source(fake.now)
     yield fake
     clock.reset()

@@ -353,7 +353,12 @@ service; the other is what happens in the first two minutes of a deployment.
 * **Authentication, proof of presence at check-in and per-user limits** were missing when this
   document was first written. They have since been added, with limits of their own:
   see [ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md).
-* **Times are local wall-clock time** in one fixed time zone, as in the original.
+* **One venue, one time zone.** A booking's start and end are the venue's wall-clock time
+  (`-c venueTimezone=...` at deploy); every other time (creation, deadlines, expiries, leases)
+  is stored in UTC, so none is ambiguous when the clocks change. A booking may not start or end
+  in the hour the clock skips in spring or repeats in autumn, nor run across the repeated one.
+  The web app shows appointment times as written and compares against the UTC instants, but its
+  date picker and "is this slot in the past" check still use the browser's own zone.
 * **One 30-minute grid, bookings within one day, at most four hours.**
 * **The summary counter is a hot item.** Every event updates it in a transaction. This was not
   load-tested on AWS; the consumer's concurrency is capped as a precaution.
@@ -361,7 +366,9 @@ service; the other is what happens in the first two minutes of a deployment.
   any such number a measurement of the limit.
 * **Local performance numbers are relative.** One machine, an emulated database, Python threads
   as clients. Only the "On AWS" table was measured on AWS, with small samples (10 to 20 per check).
-* **Reminders are unchanged**: the reminder function still scans the table every minute.
+* **Reminders exist only in the web app**, which shows one for a booking that starts within ten
+  minutes. The function that scanned the whole table every minute to look for such bookings did
+  nothing with what it found and was removed; nothing is pushed to a user who is not looking.
 
 ## Running it
 

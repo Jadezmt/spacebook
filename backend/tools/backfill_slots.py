@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "services"))
 
 from botocore.exceptions import ClientError  # noqa: E402
 
-from common import aws, bookings, config, slots  # noqa: E402
+from common import aws, bookings, clock, config, slots  # noqa: E402
 
 
 def holding_bookings() -> list:
@@ -39,12 +39,13 @@ def index_deadline(booking: dict, write: bool) -> bool:
     """Give a waiting booking its deadline index keys. True if it lacked them."""
     if booking.get("deadlineAt"):
         return False
-    if booking["status"] == "confirmed":
-        moment = slots.stored(bookings.checkin_deadline(booking))
-    else:
-        moment = booking.get(bookings.DEADLINE_OF[booking["status"]])
-    if not moment:
+    if not booking.get(bookings.DEADLINE_OF[booking["status"]]) and booking["status"] != "confirmed":
         return False
+    # Old rows wrote every time as venue wall-clock time; the index holds instants.
+    if booking["status"] == "confirmed":
+        moment = clock.iso(bookings.checkin_deadline(booking))
+    else:
+        moment = clock.iso(clock.parse(booking[bookings.DEADLINE_OF[booking["status"]]]))
     if write:
         try:
             aws.ddb().update_item(

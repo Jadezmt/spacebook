@@ -1,13 +1,19 @@
 """Calls the Lambda handlers the way API Gateway does, and reads the tables for assertions."""
 import json
 
-from common import aws, config, db
+from common import aws, clock, config, db, slots
 
 DAY = "2026-04-20"
 
 
 def at(hhmm: str, day: str = DAY) -> str:
+    """An appointment time: the venue's wall clock."""
     return f"{day}T{hhmm}:00"
+
+
+def instant(hhmm: str, day: str = DAY) -> str:
+    """The instant at which the venue's clock shows that time, as instants are stored (UTC)."""
+    return clock.iso(slots.parse(at(hhmm, day)))
 
 
 ADMINS = {"admin"}          # user ids that act with the admin role in these tests
@@ -93,11 +99,11 @@ class Api:
         assert status == 200, body
         return body
 
-    def join(self, user, start, end, space="room-a"):
+    def join(self, user, start, end, space="room-a", day=DAY):
         from waitlist import join
         if self.time:
             self.time.advance(milliseconds=1)  # the queue is ordered by arrival time; keep arrivals distinct
-        body = {"spaceId": space, "startTime": at(start), "endTime": at(end)}
+        body = {"spaceId": space, "startTime": at(start, day), "endTime": at(end, day)}
         return _call(join.handler, body, user=user)
 
     def waiting(self, user) -> list:

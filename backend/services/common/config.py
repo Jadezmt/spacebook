@@ -1,6 +1,9 @@
 """Settings shared by every function. Table names come from the stack; the rest are product rules."""
 import os
 
+# The zone whose wall clock appointment times are written in (see common/clock.py).
+VENUE_TIMEZONE = os.environ.get("VENUE_TIMEZONE", "America/Los_Angeles")
+
 SLOT_MINUTES = 30            # the grid every booking is cut into
 MAX_SLOTS_PER_BOOKING = 8    # four hours
 CHECKIN_EARLY_MINUTES = 10   # check-in opens this long before the start

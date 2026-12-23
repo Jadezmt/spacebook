@@ -25,6 +25,7 @@ import time
 import traceback
 import uuid
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -133,7 +134,8 @@ class LocalScheduler:
 
     def create_schedule(self, **kwargs):
         expression = kwargs["ScheduleExpression"]
-        when = datetime.fromisoformat(expression[len("at("):-1])
+        zone = ZoneInfo(kwargs.get("ScheduleExpressionTimezone", "UTC"))
+        when = datetime.fromisoformat(expression[len("at("):-1]).replace(tzinfo=zone)
         with self._lock:
             if kwargs["Name"] in self.schedules:
                 raise _error("ConflictException", "CreateSchedule")

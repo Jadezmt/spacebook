@@ -1,7 +1,7 @@
 """What must be true of the tables whenever the system is at rest, whatever happened before."""
 from collections import Counter, defaultdict
 
-from common import config, slots
+from common import clock, config, slots
 
 HOLDING = {"confirmed", "checked_in", "offered"}
 
@@ -43,6 +43,8 @@ def check(api, stack) -> dict:
     for booking in bookings.values():
         if booking["status"] in waiting_for:
             deadline = booking[waiting_for[booking["status"]]]
+            if booking["status"] == "checked_in":      # endTime is an appointment; the index holds instants
+                deadline = clock.iso(slots.parse(deadline))
             assert (booking.get("deadlineDay"), booking.get("deadlineAt")) == (deadline[:10], deadline), booking
         else:
             assert "deadlineDay" not in booking and "deadlineAt" not in booking, booking

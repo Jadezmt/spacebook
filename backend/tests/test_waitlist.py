@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 from common import waitlist
-from tests.support import DAY
+from tests.support import DAY, instant
 
 
 def offers_of(api, user):
@@ -35,7 +35,7 @@ def test_a_cancelled_slot_is_offered_to_the_first_person_waiting(api, stack):
 
     (offer,) = offers_of(api, "bob")
     assert offer["source"] == "waitlist"
-    assert offer["offerExpiresAt"] == f"{DAY}T08:10:00"
+    assert offer["offerExpiresAt"] == instant("08:10")
     assert offers_of(api, "carol") == []
     assert [e["status"] for e in api.waiting("bob")] == ["offered"]
     assert [e["status"] for e in api.waiting("carol")] == ["waiting"]
@@ -79,7 +79,7 @@ def test_an_offer_nobody_confirms_passes_to_the_next_person(api, stack, time):
     status, body = api.confirm(first["bookingId"])
     assert status == 409
     (second,) = offers_of(api, "carol")
-    assert second["offerExpiresAt"] == f"{DAY}T08:20:00"
+    assert second["offerExpiresAt"] == instant("08:20")
     assert api.waiting("bob") == []
     assert api.join("bob", "09:00", "09:30")[0] == 201, "after an expired offer you may queue again"
 
@@ -138,9 +138,9 @@ def test_a_released_no_show_is_offered_too(api, stack, time):
     time.set(f"{DAY}T09:05:00")
     stack.settle()
     (offer,) = offers_of(api, "bob")
-    assert offer["offerExpiresAt"] == f"{DAY}T09:15:00"
+    assert offer["offerExpiresAt"] == instant("09:15")
     api.confirm(offer["bookingId"])
-    assert api.booking(offer["bookingId"])["checkInDeadline"] == f"{DAY}T09:10:00"
+    assert api.booking(offer["bookingId"])["checkInDeadline"] == instant("09:10")
 
 
 def test_a_slot_with_too_little_time_left_is_not_offered(api, stack, time):

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { checkInDeadlineOf, startOf } from './bookingTimes';
 import Navbar from './components/Navbar';
 import Home from './pages/Home';
 import Spaces from './pages/Spaces';
@@ -84,8 +85,8 @@ export default function App() {
       }
       
       if (b.status === 'confirmed' && !b.checkedIn) {
-        const startTime = new Date(b.startTime);
-        const expirationTime = new Date(startTime.getTime() + 5 * 60000);
+        const startTime = startOf(b);
+        const expirationTime = checkInDeadlineOf(b);
         
         if (now > expirationTime) {
           if (!b.notificationRead) {

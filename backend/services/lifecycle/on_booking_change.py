@@ -43,7 +43,7 @@ def _handle(record: dict) -> None:
     elif after == "checked_in":
         _arm(schedules.COMPLETE, booking_id, slots.parse(new["endTime"]))
     elif after == "offered":
-        _arm(schedules.OFFER, booking_id, slots.parse(new["offerExpiresAt"]))
+        _arm(schedules.OFFER, booking_id, clock.parse(new["offerExpiresAt"]))
     if before == "offered":
         schedules.cancel(schedules.OFFER, booking_id)
     if before == "confirmed" and after in ("cancelled", "checked_in"):

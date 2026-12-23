@@ -23,6 +23,10 @@ export class SpacebookStack extends cdk.Stack {
     //   -c labRoleArn=arn:aws:iam::<account>:role/LabRole
     // makes every function, and the scheduler, use that existing role instead.
     const labRoleArn: string | undefined = this.node.tryGetContext('labRoleArn');
+
+    // Bookings are made in the venue's wall-clock time (-c venueTimezone=Europe/Berlin);
+    // everything else is stored in UTC. See services/common/clock.py.
+    const venueTimezone: string = this.node.tryGetContext('venueTimezone') ?? 'America/Los_Angeles';
     const sharedRole = labRoleArn
       ? iam.Role.fromRoleArn(this, 'SharedRole', labRoleArn, { mutable: false })
       : undefined;
@@ -211,7 +215,7 @@ export class SpacebookStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(15),
         memorySize,
         environment: {
-          TZ: 'America/Los_Angeles',
+          VENUE_TIMEZONE: venueTimezone,
           ...envVars,
         },
       });
@@ -387,21 +391,6 @@ export class SpacebookStack extends cdk.Stack {
     reviewTable.grantReadData(listReviewsFn);
     bookingTable.grantReadData(createReviewFn);
     spacesTable.grantReadWriteData(createReviewFn);
-
-    // ────────────────────────────────────────────
-    // Reminder Service Lambdas
-    // ────────────────────────────────────────────
-
-    const processRemindersFn = createPythonLambda('ProcessRemindersFn', 'reminder', 'process_reminders.handler', {
-      TABLE_NAME: bookingTable.tableName,
-    });
-
-    bookingTable.grantReadData(processRemindersFn);
-
-    new events.Rule(this, 'ProcessRemindersSchedule', {
-      schedule: events.Schedule.rate(cdk.Duration.minutes(1)),
-      targets: [new targets.LambdaFunction(processRemindersFn)],
-    });
 
     // ────────────────────────────────────────────
     // Booking lifecycle: one timer per deadline

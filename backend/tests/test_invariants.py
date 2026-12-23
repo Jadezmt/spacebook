@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from common import aws, clock
+from common import aws, clock, slots
 from local import runtime
 from tests import invariants
 from tests.support import DAY, Api
@@ -40,7 +40,7 @@ def random_action(api, rng: random.Random, first_open: int):
         return (lambda: api.cancel(rng.choice(target)["bookingId"])) if target else None
     if roll < 0.90:
         # Usually someone whose booking is about to start; sometimes a booking picked blindly.
-        now = clock.iso(clock.now())
+        now = slots.stored(clock.now())
         due = [b for b in api.all_bookings() if b["status"] == "confirmed" and b["startTime"][:13] == now[:13]]
         target = due if due and rng.random() < 0.8 else [b for b in mine if b["status"] == "confirmed"]
         return (lambda: api.check_in(rng.choice(target)["bookingId"])) if target else None
@@ -63,7 +63,7 @@ def test_a_random_concurrent_day_keeps_every_invariant(time, seed):
     try:
         time.set(f"{DAY}T08:30:00")
         for _ in range(44):                          # 08:30 to 19:30 in 15-minute steps
-            now = time.now()
+            now = slots.local(time.now())
             first_open = max(0, ((now.hour - 9) * 60 + now.minute) // 30)
             actions = [a for a in (random_action(api, rng, min(first_open, 19)) for _ in range(30)) if a]
             with ThreadPoolExecutor(16) as pool:

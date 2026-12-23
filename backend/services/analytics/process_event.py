@@ -23,7 +23,7 @@ import time
 import traceback
 from datetime import datetime
 
-from common import config, db
+from common import clock, config, db
 
 COUNTER_MAP = {
     "booking_created": "totalBookings",
@@ -111,7 +111,7 @@ def process(message: dict) -> str:
     if message.get("eventType") not in COUNTER_MAP:
         print(f"Unknown event type: {message.get('eventType')}")
         return "ignored"
-    operations = operations_for(message, datetime.now().isoformat())
+    operations = operations_for(message, clock.iso(clock.now()))
     try:
         # Concurrent consumers all touch the SUMMARY item, so conflicts are expected under load
         # and are retried inside transact().

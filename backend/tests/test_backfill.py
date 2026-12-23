@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 
 from common import aws, config
+from tests.support import instant
 
 spec = importlib.util.spec_from_file_location(
     "backfill_slots", Path(__file__).resolve().parent.parent / "tools" / "backfill_slots.py")
@@ -43,7 +44,7 @@ def test_old_waiting_bookings_become_visible_to_the_reconciler(quiet, time):
     assert sweep.handler({}, None) == {"overdue": 0, "applied": 0}, "invisible before the migration"
 
     backfill.main(write=True)
-    assert api.booking("stuck")["deadlineAt"] == "2026-04-20T09:05:00"
+    assert api.booking("stuck")["deadlineAt"] == instant("09:05")
     assert sweep.handler({}, None) == {"overdue": 1, "applied": 1}
     assert api.booking("stuck")["status"] == "released"
     assert api.all_slots() == [] or all(s["state"] == "pending" for s in api.all_slots())

@@ -44,8 +44,7 @@ A cloud-native shared space booking platform that allows users to discover, rese
 │   │   ├── waitlist/        # Join, list, leave; promoter fed by the Slots stream
 │   │   ├── lifecycle/       # Bookings stream consumer and the per-booking deadline function
 │   │   ├── analytics/       # Event consumer and dashboard API
-│   │   ├── review/          # Reviews
-│   │   └── reminder/        # Check-in reminders
+│   │   └── review/          # Reviews
 │   ├── local/               # The whole backend on one machine (DynamoDB Local + stand-ins), dev server
 │   ├── tests/               # pytest suite (needs DynamoDB Local)
 │   ├── bench/               # Experiments, their results and graphs
