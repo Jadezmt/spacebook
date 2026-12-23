@@ -18,7 +18,7 @@ import pytest
 from analytics import process_event
 from common import bookings, log, metrics, users
 from lifecycle import sweep
-from local import runtime
+from local import runtime, server
 from tests.support import DAY, at
 from user import authorizer
 
@@ -515,3 +515,11 @@ def test_the_alarms_and_the_dashboard_read_only_metrics_that_a_function_writes(r
 
 def test_the_template_stays_well_inside_the_cloudformation_limit(resources):
     assert len(resources) <= 400, "CloudFormation allows 500 resources in a stack; split it before it gets there"
+
+
+def test_a_review_with_a_body_that_is_not_json_is_a_bad_request_not_a_server_error(http):
+    """Otherwise any signed-in client could write error lines and push the 5XX alarm towards its threshold."""
+    _, token = http.sign_up("alice")
+    for body in ("{not json", "[1, 2]", None):
+        status, _, text = server.dispatch(http.routes, "POST", "/reviews", {"Authorization": f"Bearer {token}"}, None, body)
+        assert status == 400, (body, text)

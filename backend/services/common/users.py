@@ -160,7 +160,8 @@ def _count_attempt(user: dict) -> None:
         aws.ddb().update_item(
             TableName=table, Key=key,
             UpdateExpression="SET loginAttempts = :one, loginWindowEnds = :ends",
-            ConditionExpression="attribute_not_exists(loginWindowEnds) OR loginWindowEnds <= :now",
+            # attribute_exists: counting must never create an item for an account that is gone.
+            ConditionExpression="attribute_exists(userId) AND (attribute_not_exists(loginWindowEnds) OR loginWindowEnds <= :now)",
             ExpressionAttributeValues={
                 ":one": 1, ":now": clock.iso(now),
                 ":ends": clock.iso(now + timedelta(minutes=config.LOGIN_WINDOW_MINUTES)),
@@ -275,10 +276,13 @@ def update(user_id: str, changes: dict) -> dict:
     revoked = False
     update = ""
     if new_email or changes.get("newPassword"):
+        # Guesses at the current password draw on the same allowance as guesses at sign-in:
+        # otherwise a borrowed session could try passwords here without limit.
+        _count_attempt(user)
         matches, _ = auth.check_password(str(changes.get("currentPassword") or ""), user.get("passwordHash", ""))
         if not matches:
             raise Forbidden("Current password is incorrect")
-        removes += ["resetTokenHash", "resetTokenExpires"]
+        removes += ["resetTokenHash", "resetTokenExpires", "loginAttempts", "loginWindowEnds"]
     if changes.get("newPassword"):
         sets.append("passwordHash = :hash")
         values[":hash"] = auth.hash_password(_clean_password(changes["newPassword"]))

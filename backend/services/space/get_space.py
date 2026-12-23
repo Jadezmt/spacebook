@@ -36,26 +36,22 @@ def resolve_photo_url(item):
 
 @api
 def handler(event, context):
-    try:
-        space_id = event['pathParameters']['spaceId']
+    space_id = event['pathParameters']['spaceId']
 
-        resp = table.get_item(Key={'spaceId': space_id})
-        item = resp.get('Item')
+    resp = table.get_item(Key={'spaceId': space_id})
+    item = resp.get('Item')
 
-        if not item:
-            return {
-                'statusCode': 404,
-                'headers': CORS_HEADERS,
-                'body': json.dumps({'error': 'Space not found'}),
-            }
-
-        item = resolve_photo_url(item)
-
+    if not item:
         return {
-            'statusCode': 200,
+            'statusCode': 404,
             'headers': CORS_HEADERS,
-            'body': json.dumps(item, default=decimal_default),
+            'body': json.dumps({'error': 'Space not found'}),
         }
 
-    except Exception:
-        raise       # logged with its traceback and answered by @api; the caller is not told the cause
+    item = resolve_photo_url(item)
+
+    return {
+        'statusCode': 200,
+        'headers': CORS_HEADERS,
+        'body': json.dumps(item, default=decimal_default),
+    }

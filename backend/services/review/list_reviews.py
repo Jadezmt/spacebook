@@ -25,35 +25,31 @@ def decimal_default(obj):
 
 @api
 def handler(event, context):
-    try:
-        params = event.get("queryStringParameters") or {}
-        space_id = params.get("spaceId", "")
-        user_id = params.get("userId", "")
+    params = event.get("queryStringParameters") or {}
+    space_id = params.get("spaceId", "")
+    user_id = params.get("userId", "")
 
-        if space_id:
-            response = table.query(
-                IndexName="SpaceIndex",
-                KeyConditionExpression=Key("spaceId").eq(space_id),
-            )
-        elif user_id:
-            response = table.query(
-                IndexName="UserIndex",
-                KeyConditionExpression=Key("userId").eq(user_id),
-            )
-        else:
-            return {
-                "statusCode": 400,
-                "headers": CORS_HEADERS,
-                "body": json.dumps({"error": "spaceId or userId is required"}),
-            }
-
-        items = response.get("Items", [])
-
+    if space_id:
+        response = table.query(
+            IndexName="SpaceIndex",
+            KeyConditionExpression=Key("spaceId").eq(space_id),
+        )
+    elif user_id:
+        response = table.query(
+            IndexName="UserIndex",
+            KeyConditionExpression=Key("userId").eq(user_id),
+        )
+    else:
         return {
-            "statusCode": 200,
+            "statusCode": 400,
             "headers": CORS_HEADERS,
-            "body": json.dumps({"reviews": items}, default=decimal_default),
+            "body": json.dumps({"error": "spaceId or userId is required"}),
         }
 
-    except Exception:
-        raise       # logged with its traceback and answered by @api; the caller is not told the cause
+    items = response.get("Items", [])
+
+    return {
+        "statusCode": 200,
+        "headers": CORS_HEADERS,
+        "body": json.dumps({"reviews": items}, default=decimal_default),
+    }

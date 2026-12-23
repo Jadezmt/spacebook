@@ -323,3 +323,23 @@ def test_a_review_is_written_as_the_signed_in_user(http, time):
     assert http.call("POST", "/reviews", review, token=bob_token)[0] == 403, "naming Alice in the body does not help"
     status, written = http.call("POST", "/reviews", review, token=alice_token)
     assert status == 201 and written["userId"] == alice
+
+
+def test_guessing_the_current_password_in_the_profile_is_limited_like_sign_in(http):
+    """A borrowed session must not be a way to try passwords without limit."""
+    user_id, token = http.sign_up("alice")
+    change = lambda current: http.call(     # noqa: E731
+        "PUT", f"/users/{user_id}", {"currentPassword": current, "newPassword": "a new password"}, token=token)[0]
+    with ThreadPoolExecutor(20) as pool:
+        statuses = sorted(pool.map(lambda n: change(f"guess {n}"), range(20)))
+    assert statuses == [403] * config.MAX_LOGIN_ATTEMPTS + [429] * (20 - config.MAX_LOGIN_ATTEMPTS)
+    assert change("correct horse") == 429, "the right password is not looked at either until the window ends"
+    assert http.call("POST", "/users/login", {"email": "alice@example.com", "password": "correct horse"})[0] == 429
+
+
+def test_a_correct_current_password_clears_the_count(http, time):
+    user_id, token = http.sign_up("alice")
+    body = {"currentPassword": "nope", "email": "alice@new.example"}
+    assert [http.call("PUT", f"/users/{user_id}", body, token=token)[0] for _ in range(2)] == [403, 403]
+    assert http.call("PUT", f"/users/{user_id}", {**body, "currentPassword": "correct horse"}, token=token)[0] == 200
+    assert "loginAttempts" not in users.get(user_id)

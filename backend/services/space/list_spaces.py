@@ -37,33 +37,29 @@ def resolve_photo_url(item):
 
 @api
 def handler(event, context):
-    try:
-        params = event.get('queryStringParameters') or {}
-        space_type = params.get('type', '')
-        search = params.get('search', '').lower()
+    params = event.get('queryStringParameters') or {}
+    space_type = params.get('type', '')
+    search = params.get('search', '').lower()
 
-        if space_type:
-            query_params = {
-                'IndexName': 'TypeIndex',
-                'KeyConditionExpression': Key('type').eq(space_type),
-            }
-            if search:
-                query_params['FilterExpression'] = Attr('name').contains(search)
-            resp = table.query(**query_params)
-        elif search:
-            resp = table.scan(
-                FilterExpression=Attr('name').contains(search),
-            )
-        else:
-            resp = table.scan()
-
-        items = [resolve_photo_url(item) for item in resp.get('Items', [])]
-
-        return {
-            'statusCode': 200,
-            'headers': CORS_HEADERS,
-            'body': json.dumps({'spaces': items}, default=decimal_default),
+    if space_type:
+        query_params = {
+            'IndexName': 'TypeIndex',
+            'KeyConditionExpression': Key('type').eq(space_type),
         }
+        if search:
+            query_params['FilterExpression'] = Attr('name').contains(search)
+        resp = table.query(**query_params)
+    elif search:
+        resp = table.scan(
+            FilterExpression=Attr('name').contains(search),
+        )
+    else:
+        resp = table.scan()
 
-    except Exception:
-        raise       # logged with its traceback and answered by @api; the caller is not told the cause
+    items = [resolve_photo_url(item) for item in resp.get('Items', [])]
+
+    return {
+        'statusCode': 200,
+        'headers': CORS_HEADERS,
+        'body': json.dumps({'spaces': items}, default=decimal_default),
+    }
