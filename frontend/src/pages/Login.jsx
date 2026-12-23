@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { API_URL } from '../config';
 
 export default function Login({ user, onLogin }) {
@@ -44,7 +44,9 @@ export default function Login({ user, onLogin }) {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Registration failed');
-        setToast(`Account created! Please sign in.`);
+        setToast(data.verificationMailSent
+          ? 'Account created! We mailed you a link to confirm your address. Please sign in.'
+          : 'Account created! Please sign in.');
         setIsRegister(false);
         setName('');
       } else {
@@ -56,7 +58,10 @@ export default function Login({ user, onLogin }) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Login failed');
         localStorage.setItem('token', data.token);
-        onLogin({ userId: data.userId, name: data.name, email: data.email, role: data.role });
+        onLogin({
+          userId: data.userId, name: data.name, email: data.email, role: data.role,
+          emailVerified: data.emailVerified, emailVerification: data.emailVerification,
+        });
         navigate('/');
       }
     } catch (err) {
@@ -117,6 +122,12 @@ export default function Login({ user, onLogin }) {
             {loading ? 'Please wait...' : isRegister ? 'Sign Up' : 'Sign In'}
           </button>
         </form>
+
+        {!isRegister && (
+          <p style={{ textAlign: 'center', marginTop: 14, fontSize: 14 }}>
+            <Link to="/forgot-password" style={{ color: '#d4713b', fontWeight: 700 }}>Forgot password?</Link>
+          </p>
+        )}
 
         <p style={{ textAlign: 'center', marginTop: 20, fontSize: 14, color: '#7a6a5a' }}>
           {isRegister ? 'Already have an account?' : "Don't have an account?"}{' '}

@@ -4,13 +4,14 @@ import boto3
 from boto3.dynamodb.conditions import Key, Attr
 from decimal import Decimal
 
+from common.http import with_cors
+
 dynamodb = boto3.resource('dynamodb')
 table = dynamodb.Table(os.environ['TABLE_NAME'])
 s3_client = boto3.client('s3')
 BUCKET_NAME = os.environ['BUCKET_NAME']
 
 CORS_HEADERS = {
-    'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization',
     'Content-Type': 'application/json',
 }
@@ -34,6 +35,7 @@ def resolve_photo_url(item):
     return item
 
 
+@with_cors
 def handler(event, context):
     try:
         params = event.get('queryStringParameters') or {}

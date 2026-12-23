@@ -1,5 +1,5 @@
 """POST /waitlist — queue for a time that is currently taken."""
-from common import auth, slots, spaces, waitlist
+from common import auth, slots, spaces, users, waitlist
 from common.errors import ApiError
 from common.http import api, body_of, respond
 
@@ -7,6 +7,7 @@ from common.http import api, body_of, respond
 @api
 def handler(event, context):
     who = auth.principal(event)
+    users.require_verified(who.user_id)
     body = body_of(event)
     space_id = str(body.get("spaceId", "")).strip()
     if not space_id or not body.get("startTime") or not body.get("endTime"):

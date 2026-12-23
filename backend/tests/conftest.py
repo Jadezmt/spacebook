@@ -9,9 +9,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from local import runtime  # noqa: E402  (sets the environment and the import path)
-from common import auth, aws, clock, slots  # noqa: E402
+from common import auth, aws, clock, config, slots  # noqa: E402
 
 auth.SCRYPT.update(n=2 ** 8, p=1)   # real password hashing takes a quarter of a second; tests do not need it
+config.RESET_REQUEST_FLOOR_SECONDS = 0.0   # nor the second every reset request is made to take (one test turns it on)
 
 from tests.support import Api  # noqa: E402
 
@@ -69,22 +70,27 @@ def quiet(time):
 class Http:
     """Whole requests: through the route table of the synthesized stack and, where a route is protected, the authorizer."""
 
-    def __init__(self, routes):
+    def __init__(self, routes, mailbox=None):
         self.routes = routes
+        self.mailbox = mailbox      # what the functions "sent" by mail
 
-    def call(self, method, path, body=None, token=None, query=None, headers=None):
+    def raw(self, method, path, body=None, token=None, query=None, headers=None):
+        """(status, response headers, parsed body)."""
         import json
         from local import server
         headers = dict(headers or {})
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        status, _, text = server.dispatch(
+        status, sent, text = server.dispatch(
             self.routes, method, path, headers, query, json.dumps(body) if body is not None else None)
-        return status, json.loads(text)
+        return status, sent, json.loads(text)
+
+    def call(self, method, path, body=None, token=None, query=None, headers=None):
+        status, _, answer = self.raw(method, path, body, token, query, headers)
+        return status, answer
 
     def sign_up(self, name: str, password: str = "correct horse", admin: bool = False):
         """Register and sign in. Returns (user id, token)."""
-        from common import config
         email = f"{name}@example.com"
         status, body = self.call("POST", "/users/register", {"name": name, "email": email, "password": password})
         assert status == 201, body
@@ -104,4 +110,4 @@ def http(quiet):
     from local import server
     routes = server.load_routes()
     importlib.import_module("review.create_review").sns_client = quiet.stack.queue
-    return Http(routes)
+    return Http(routes, quiet.stack.mailbox)

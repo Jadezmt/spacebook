@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { checkInDeadlineOf, startOf } from './bookingTimes';
 import Navbar from './components/Navbar';
+import VerifyNotice from './components/VerifyNotice';
 import Home from './pages/Home';
 import Spaces from './pages/Spaces';
 import SpaceDetail from './pages/SpaceDetail';
@@ -10,6 +11,9 @@ import Login from './pages/Login';
 import Profile from './pages/Profile';
 import Analytics from './pages/Analytics';
 import Display from './pages/Display';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
+import VerifyEmail from './pages/VerifyEmail';
 import { apiFetch, SIGNED_OUT } from './api';
 import './App.css';
 
@@ -109,11 +113,44 @@ export default function App() {
     localStorage.setItem('user', JSON.stringify(userData));
   };
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     setUser(null);
     localStorage.removeItem('user');
     localStorage.removeItem('token');
-  };
+  }, []);
+
+  // Add what is now known about the signed-in account to what the browser remembers of it.
+  const updateUser = useCallback((changes) => {
+    const stored = localStorage.getItem('user');
+    if (!stored || !localStorage.getItem('token')) return;   // signed out in the meantime
+    const updated = { ...JSON.parse(stored), ...changes };
+    setUser(updated);
+    localStorage.setItem('user', JSON.stringify(updated));
+  }, []);
+
+  // Whether the account's email address is confirmed, and whether this deployment asks for
+  // that, comes from the server: the link may have been opened on another device, and a
+  // sign-in remembered from before does not say. Asked when someone signs in or the app loads,
+  // and again when a confirmation link was just used in this browser (the link may have been
+  // for another account than the one signed in here, so the page does not assume).
+  const [confirmations, setConfirmations] = useState(0);
+  const askAgain = useCallback(() => setConfirmations((count) => count + 1), []);
+  const userId = user?.userId;
+  useEffect(() => {
+    if (!userId) return undefined;
+    let current = true;
+    (async () => {
+      try {
+        const res = await apiFetch(`/users/${userId}`);
+        if (!res.ok || !current) return;
+        const data = await res.json();
+        updateUser({ emailVerified: data.emailVerified, emailVerification: data.emailVerification });
+      } catch {
+        /* the reminder is a convenience; the server decides what an account may do */
+      }
+    })();
+    return () => { current = false; };
+  }, [userId, confirmations, updateUser]);
 
   // The screen by a room's door shows nothing but its check-in code.
   if (location.pathname.startsWith('/display/')) {
@@ -127,12 +164,16 @@ export default function App() {
   return (
     <>
       <Navbar user={user} onLogout={handleLogout} notificationCount={notificationCount} />
+      {location.pathname !== '/verify-email' && <VerifyNotice key={user?.email} user={user} onConfirmed={askAgain} />}
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/spaces" element={<Spaces user={user} />} />
         <Route path="/spaces/:id" element={<SpaceDetail user={user} />} />
         <Route path="/bookings" element={<Bookings onDismiss={() => setNotificationCount((c) => Math.max(0, c - 1))} onNotificationsUpdate={setNotificationCount} />} />
         <Route path="/login" element={<Login user={user} onLogin={handleLogin} />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword onSignedOut={handleLogout} />} />
+        <Route path="/verify-email" element={<VerifyEmail user={user} onConfirmed={askAgain} />} />
         <Route path="/profile" element={<Profile user={user} onLogin={handleLogin} />} />
         <Route path="/analytics" element={<Analytics user={user} />} />
       </Routes>

@@ -72,6 +72,15 @@ npx cdk deploy
 
 After deploy, note the `ApiUrl` output — you'll need it for the frontend.
 
+Three optional settings are given at deployment (details in
+[ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md#running-it)):
+
+| Setting | Meaning | Without it |
+|---|---|---|
+| `-c webOrigin=https://app.example.com` | Where the web app is served (several: comma-separated). Only pages from there may call the API from a browser, and links in mails point there. | `http://localhost:5173`, the frontend's dev server |
+| `-c mailFrom=no-reply@example.com` | The sender of password-reset and confirmation mails, verified in Amazon SES beforehand. | No mail is sent |
+| `-c requireVerifiedEmail=true\|false` | Whether an account must confirm its email address before it may book. | `true` with `mailFrom`, `false` without |
+
 ### Frontend Setup
 
 ```bash
@@ -110,7 +119,11 @@ ones marked *public*. The caller is whoever the token names; requests do not say
 | POST   | `/users/register`     | Register new user (*public*)   |
 | POST   | `/users/login`        | Sign in; returns a token valid for 8 hours (*public*) |
 | GET    | `/users/{userId}`     | Get a profile (your own; admins: anyone's) |
-| PUT    | `/users/{userId}`     | Update your profile. A new password signs every device out |
+| PUT    | `/users/{userId}`     | Update your profile. A new email or password needs `currentPassword`; a new password signs every device out; a new email must be confirmed again |
+| POST   | `/users/password-reset` | `{email}`: mail a reset link. Always `202`, whether or not the address has an account (*public*) |
+| POST   | `/users/password-reset/confirm` | `{token, newPassword}`: set a new password with the token from the link. Signs every device out (*public*) |
+| POST   | `/users/verify-email` | `{token}`: confirm an email address with the token from the link (*public*) |
+| POST   | `/users/verify-email/resend` | Mail yourself a new confirmation link (three mails an hour) |
 | GET    | `/limits?date=`       | What you hold that day, next to what one person may hold |
 
 ### Space Service
@@ -134,7 +147,7 @@ Query parameters for `GET /spaces`:
 | Method | Endpoint                                   | Description                                         |
 |--------|--------------------------------------------|-----------------------------------------------------|
 | GET    | `/spaces/{spaceId}/availability?date=`     | Slots of the day that are booked or held (*public*) |
-| POST   | `/bookings`                                | Book a time range (`Idempotency-Key` header makes retries safe) |
+| POST   | `/bookings`                                | Book a time range (`Idempotency-Key` header makes retries safe). Where the deployment requires it, only with a confirmed email address |
 | GET    | `/bookings`                                | Your bookings. Admins: `?userId=` or `?spaceId=&date=` |
 | GET    | `/bookings/{bookingId}`                    | Get a booking                                       |
 | PUT    | `/bookings/{bookingId}/cancel`             | Cancel a booking, or decline a waitlist offer       |
@@ -144,13 +157,14 @@ Query parameters for `GET /spaces`:
 
 Errors carry a `code`: `SLOT_TAKEN`, `WRONG_STATE`, `EXPIRED`, `CONFLICT`, `NOT_FOUND`, `BUSY`,
 `UNAUTHENTICATED`, `FORBIDDEN`, `LIMIT_REACHED` (with a `reason`), `CODE_REQUIRED`, `WRONG_CODE`,
-`TOO_MANY_ATTEMPTS`.
+`TOO_MANY_ATTEMPTS`, `EMAIL_NOT_VERIFIED`, `INVALID_LINK` (a link from a mail that is wrong, used
+or out of date), `MAIL_UNAVAILABLE`.
 
 ### Waitlist Service
 
 | Method | Endpoint                          | Description                                   |
 |--------|-----------------------------------|-----------------------------------------------|
-| POST   | `/waitlist`                       | Queue for a time range that is taken          |
+| POST   | `/waitlist`                       | Queue for a time range that is taken (same email requirement as booking) |
 | GET    | `/waitlist`                       | Your open waitlist entries                    |
 | DELETE | `/waitlist/{waitlistId}`          | Stop waiting                                  |
 
@@ -171,9 +185,11 @@ Errors carry a `code`: `SLOT_TAKEN`, `WRONG_STATE`, `EXPIRED`, `CONFLICT`, `NOT_
   check-in codes are derived from
 - **S3 Bucket**: `spacebook-photos-{accountId}`
 - **Lambda Functions**: one per API endpoint, plus the API's authorizer, the stream consumers,
-  the deadline function, the reconciler and the analytics consumer (33 in total)
-- **API Gateway**: Single REST API with CORS enabled and a token authorizer on every route that
-  is not public
+  the deadline function, the reconciler and the analytics consumer (37 in total)
+- **API Gateway**: Single REST API with CORS for the web app's origin and a token authorizer on
+  every route that is not public
+- **Amazon SES** (only with `mailFrom`): sends the reset and confirmation mails. The stack does
+  not create the sender identity; verify it in SES first
 - **SNS + SQS**: analytics events, with dead-letter queues
 - **EventBridge Scheduler**: one-time schedules in the `spacebook` group, one per booking deadline
 

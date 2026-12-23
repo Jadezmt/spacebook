@@ -3,8 +3,11 @@ Checks against a running API (deployed on AWS, or `python -m local.server`), ove
 
     python -m bench.live_check https://<api-id>.execute-api.<region>.amazonaws.com/prod
 
-  access       no token, a forged token, someone else's booking: all refused; a password change
-               revokes the old token (how long that takes is the authorizer's cache period)
+  access       no token, a forged token, someone else's booking: all refused, and only the web
+               app's origin (--origin) may read the answers; a password change revokes the old
+               token (how long that takes is the authorizer's cache period)
+  recovery     asking for a reset link is answered the same, after about the same time, for an
+               address with an account and one without; a made-up link is refused
   contention   CLIENTS simultaneous requests for one free slot, ROUNDS times: one success each
   idempotency  the same request sent 10 times at once with one Idempotency-Key: one booking
   limits       one user asks for twelve rooms at once: no more than the limits allow
@@ -16,6 +19,10 @@ Checks against a running API (deployed on AWS, or `python -m local.server`), ove
 It behaves like any other client: it registers its own accounts (with a password made up for
 the run), signs in, and creates the rooms it books. Uses only the standard library. The rooms
 are deleted at the end; the accounts and bookings stay.
+
+Its accounts have addresses that do not exist (`...@check.example`). Run it against a deployment
+without `mailFrom`: with a sender configured every registration would be mailed a confirmation
+that bounces, and where a confirmed address is required to book, most checks would be refused.
 """
 import argparse
 import base64
@@ -42,6 +49,10 @@ VENUE = ZoneInfo(os.environ.get("VENUE_TIMEZONE", "America/Los_Angeles"))
 CLIENTS = 50
 ROUNDS = 20
 PASSWORD = secrets.token_urlsafe(18)      # one made-up password for every account of this run
+# Where the web app is served (--origin). The default is what a deployment allows when it was
+# not told: the frontend's dev server.
+ORIGIN = "http://localhost:5173"
+ELSEWHERE = "https://not-the-web-app.example"
 
 
 def call(method: str, url: str, body=None, headers=None, token: str = ""):
@@ -82,6 +93,11 @@ def venue_now() -> datetime:
 def instant(text: str) -> datetime:
     """A stored instant ("2026-04-20T16:05:00Z")."""
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def allowed_origin(sent: dict) -> str:
+    """The origin an answer's headers allow to read it, or ""."""
+    return next((value for name, value in sent.items() if name.lower() == "access-control-allow-origin"), "")
 
 
 def refused(status: int, payload: dict) -> bool:
@@ -206,10 +222,15 @@ def access(api: str, accounts: Accounts, rooms: Rooms) -> dict:
     slot = {"spaceId": space, "startTime": start, "endTime": end}
     result = {}
 
-    status, _, _, sent = call("GET", f"{api}/bookings")
+    status, _, _, sent = call("GET", f"{api}/bookings", headers={"Origin": ORIGIN})
     result["no_token"] = status
-    # A browser only shows the page this answer if it carries the CORS header.
-    result["no_token_answer_has_cors_header"] = any(name.lower() == "access-control-allow-origin" for name in sent)
+    # A browser shows the page this answer only if the answer names the page's origin, so the
+    # web app can tell that its session ended. The same must hold for an answer from a function.
+    result["no_token_answer_has_cors_header"] = allowed_origin(sent) == ORIGIN
+    result["function_answer_has_cors_header"] = allowed_origin(call("GET", f"{api}/spaces", headers={"Origin": ORIGIN})[3]) == ORIGIN
+    # And a page from anywhere else must not be let in, by API Gateway or by a function.
+    elsewhere = [allowed_origin(call("GET", f"{api}{path}", headers={"Origin": ELSEWHERE})[3]) for path in ("/bookings", "/spaces")]
+    result["another_origin_is_allowed"] = any(value in (ELSEWHERE, "*") for value in elsewhere)
     forged = alice["token"].rsplit(".", 1)[0] + "." + "A" * 43
     result["forged_token"] = call("GET", f"{api}/bookings", token=forged)[0]
     result["unsigned_token"] = call("GET", f"{api}/bookings", token=alice["token"].rsplit(".", 1)[0] + ".")[0]
@@ -251,6 +272,27 @@ def access(api: str, accounts: Accounts, rooms: Rooms) -> dict:
     result["old_token_refused_after_seconds"] = revoked_after
     result["new_password_signs_in"] = call(
         "POST", f"{api}/users/login", {"email": accounts.email("carol"), "password": new_password})[0]
+    return result
+
+
+def recovery(api: str, accounts: Accounts, rooms: Rooms) -> dict:
+    """What can be seen of password recovery without reading anyone's mail."""
+    dave = accounts.session("dave")
+    result, answers, seconds = {}, {}, {}
+    # Three each: an account is sent no more reset mails than that in an hour.
+    for who, email in (("known", accounts.email("dave")), ("unknown", accounts.email("nobody"))):
+        replies = [steady("POST", f"{api}/users/password-reset", {"email": email}) for _ in range(3)]
+        answers[who] = {(status, json.dumps(payload, sort_keys=True)) for status, payload, _, _ in replies}
+        seconds[who] = round(statistics.median(reply[2] for reply in replies), 3)
+    result["same_answer_for_known_and_unknown"] = answers["known"] == answers["unknown"] and len(answers["known"]) == 1
+    result["answer"] = sorted(answers["known"])[0][0]
+    result["median_seconds"] = seconds
+    status, payload, _, _ = steady(
+        "POST", f"{api}/users/password-reset/confirm", {"token": f"{dave['userId']}.{'A' * 43}", "newPassword": PASSWORD})
+    result["made_up_link"] = [status, payload.get("code")]
+    result["old_password_still_signs_in"] = accounts.sign_in("dave")["userId"] == dave["userId"]
+    status, payload, _, _ = steady("POST", f"{api}/users/verify-email/resend", token=dave["token"])
+    result["send_confirmation_again"] = [status, payload.get("code", payload.get("sent"))]
     return result
 
 
@@ -428,8 +470,8 @@ def release(api: str, accounts: Accounts, rooms: Rooms, spaces: int = 5) -> dict
             "seconds_after_deadline": {"min": values[0], "median": statistics.median(values), "max": values[-1]} if values else None}
 
 
-CHECKS = {"access": access, "contention": contention, "idempotency": idempotency, "limits": limits,
-          "waitlist": waitlist, "presence": presence, "release": release}
+CHECKS = {"access": access, "recovery": recovery, "contention": contention, "idempotency": idempotency,
+          "limits": limits, "waitlist": waitlist, "presence": presence, "release": release}
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -438,8 +480,9 @@ if __name__ == "__main__":
     parser.add_argument("--clients", type=int, default=CLIENTS, help="simultaneous requests per slot in `contention`")
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--out", default="")
+    parser.add_argument("--origin", default=ORIGIN, help="where the web app is served (the stack's webOrigin)")
     arguments = parser.parse_args()
-    CLIENTS, ROUNDS = arguments.clients, arguments.rounds
+    CLIENTS, ROUNDS, ORIGIN = arguments.clients, arguments.rounds, arguments.origin.rstrip("/")
     base_url = arguments.api.rstrip("/")
     people = Accounts(base_url, uuid.uuid4().hex[:8])
     places = Rooms(base_url, people)

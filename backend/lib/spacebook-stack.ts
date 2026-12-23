@@ -31,6 +31,41 @@ export class SpacebookStack extends cdk.Stack {
       ? iam.Role.fromRoleArn(this, 'SharedRole', labRoleArn, { mutable: false })
       : undefined;
 
+    // Where the web app is served:
+    //   -c webOrigin=https://app.example.com      (several: comma-separated)
+    // Only pages from these origins may read the API's answers, and the links in mails point at
+    // the first one. Without the setting it is the frontend's dev server: a deployment that has
+    // no web app yet is called by scripts, which do not look at CORS headers, and a developer
+    // running the frontend locally against it still works. No other website may call it by default.
+    const webOrigins = String(this.node.tryGetContext('webOrigin') ?? 'http://localhost:5173')
+      .split(',').map((origin) => origin.trim().replace(/\/+$/, '')).filter((origin) => origin);
+    for (const origin of webOrigins) {
+      if (!/^https?:\/\/[^\/*\s]+$/.test(origin)) {
+        throw new Error(`webOrigin: "${origin}" is not an origin (expected scheme://host[:port], no path, no wildcard)`);
+      }
+    }
+    if (webOrigins.length === 0) {
+      throw new Error('webOrigin: give at least one origin, or leave the setting out');
+    }
+
+    // The address mail is sent from, verified in Amazon SES beforehand:
+    //   -c mailFrom=no-reply@example.com
+    // Without it the stack sends no mail: reset and confirmation links are made but go nowhere.
+    const mailFrom: string | undefined = this.node.tryGetContext('mailFrom');
+    if (mailFrom !== undefined && !/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(mailFrom)) {
+      throw new Error(`mailFrom: "${mailFrom}" is not a plain email address`);
+    }
+
+    // Whether an account must confirm its email address before it may book:
+    //   -c requireVerifiedEmail=true|false
+    // On by default where mail can be sent, off where it can not, so a deployment without SES
+    // keeps working.
+    const requireVerifiedSetting = this.node.tryGetContext('requireVerifiedEmail');
+    const requireVerifiedEmail = requireVerifiedSetting === undefined ? !!mailFrom : String(requireVerifiedSetting) === 'true';
+    if (requireVerifiedEmail && !mailFrom) {
+      throw new Error('requireVerifiedEmail needs mailFrom: without a sender nobody could confirm an address');
+    }
+
     // ────────────────────────────────────────────
     // DynamoDB Tables
     // ────────────────────────────────────────────
@@ -164,7 +199,7 @@ export class SpacebookStack extends cdk.Stack {
         {
           allowedHeaders: ['*'],
           allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET, s3.HttpMethods.POST, s3.HttpMethods.HEAD],
-          allowedOrigins: ['*'],
+          allowedOrigins: webOrigins, // photos are uploaded from the web app's pages
           exposedHeaders: ['ETag'],
           maxAge: 3600,
         },
@@ -222,6 +257,7 @@ export class SpacebookStack extends cdk.Stack {
         memorySize,
         environment: {
           VENUE_TIMEZONE: venueTimezone,
+          WEB_ORIGINS: webOrigins.join(','), // which pages may read a function's answer
           ...envVars,
         },
       });
@@ -231,10 +267,15 @@ export class SpacebookStack extends cdk.Stack {
     // User Service Lambdas
     // ────────────────────────────────────────────
 
-    const userEnv = { USERS_TABLE: usersTable.tableName };
+    const verificationEnv = { REQUIRE_VERIFIED_EMAIL: String(requireVerifiedEmail) };
+    const userEnv: Record<string, string> = {
+      USERS_TABLE: usersTable.tableName,
+      ...verificationEnv,
+      ...(mailFrom ? { MAIL_FROM: mailFrom } : {}),
+    };
 
     // Hashing a password is deliberately expensive, and a function's CPU share follows its
-    // memory setting: the three functions that hash get 1 GB so a sign-in is not slow.
+    // memory setting: the four functions that hash get 1 GB so a sign-in is not slow.
     const hashingMemory = 1024;
     const registerFn = createPythonLambda('RegisterFn', 'user', 'register.handler', userEnv, hashingMemory);
     const loginFn = createPythonLambda('LoginFn', 'user', 'login.handler', userEnv, hashingMemory);
@@ -246,12 +287,34 @@ export class SpacebookStack extends cdk.Stack {
     usersTable.grantReadData(getProfileFn);
     usersTable.grantReadWriteData(updateUserFn);
 
+    // A forgotten password and a confirmed address: links by mail, used up with one of these.
+    const requestResetFn = createPythonLambda('RequestResetFn', 'user', 'request_reset.handler', userEnv);
+    const confirmResetFn = createPythonLambda('ConfirmResetFn', 'user', 'confirm_reset.handler', userEnv, hashingMemory);
+    const verifyEmailFn = createPythonLambda('VerifyEmailFn', 'user', 'verify_email.handler', userEnv);
+    const resendVerificationFn = createPythonLambda('ResendVerificationFn', 'user', 'resend_verification.handler', userEnv);
+    for (const fn of [requestResetFn, confirmResetFn, verifyEmailFn, resendVerificationFn]) {
+      usersTable.grantReadWriteData(fn);
+    }
+
+    // The four functions that send mail may send it from the configured address and no other.
+    // (The resource is not narrowed to the sender's identity: while an SES account is in the
+    // sandbox, the recipient's identity is checked too.)
+    if (mailFrom) {
+      for (const fn of [registerFn, updateUserFn, requestResetFn, resendVerificationFn]) {
+        fn.addToRolePolicy(new iam.PolicyStatement({
+          actions: ['ses:SendEmail'],
+          resources: ['*'],
+          conditions: { StringEquals: { 'ses:FromAddress': mailFrom } },
+        }));
+      }
+    }
+
     loginFn.addEnvironment('AUTH_SECRET_ARN', tokenKey.secretArn);
     tokenKey.grantRead(loginFn);
 
     // Checks the token on every route that is not explicitly public (see the API section).
     const authorizerFn = createPythonLambda('AuthorizerFn', 'user', 'authorizer.handler', {
-      ...userEnv,
+      USERS_TABLE: usersTable.tableName,
       AUTH_SECRET_ARN: tokenKey.secretArn,
     });
     usersTable.grantReadData(authorizerFn);
@@ -335,6 +398,10 @@ export class SpacebookStack extends cdk.Stack {
       limitsTable.grantReadWriteData(fn);
     }
     limitsTable.grantReadData(myLimitsFn)
+    // Where a confirmed email address is required, booking reads the caller's account to see it.
+    createBookingFn.addEnvironment('USERS_TABLE', usersTable.tableName);
+    createBookingFn.addEnvironment('REQUIRE_VERIFIED_EMAIL', verificationEnv.REQUIRE_VERIFIED_EMAIL);
+    usersTable.grantReadData(createBookingFn);
     bookingTable.grantReadWriteData(dismissNotificationFn)
     bookingTable.grantReadWriteData(confirmOfferFn)
     waitlistTable.grantReadWriteData(confirmOfferFn)
@@ -356,6 +423,10 @@ export class SpacebookStack extends cdk.Stack {
     }
     spacesTable.grantReadData(joinWaitlistFn);
     waitlistTable.grantReadData(listWaitlistFn);
+    // Joining a waitlist is refused like booking where a confirmed email address is required.
+    joinWaitlistFn.addEnvironment('USERS_TABLE', usersTable.tableName);
+    joinWaitlistFn.addEnvironment('REQUIRE_VERIFIED_EMAIL', verificationEnv.REQUIRE_VERIFIED_EMAIL);
+    usersTable.grantReadData(joinWaitlistFn);
 
     // Records that still fail after the retries go here instead of blocking the stream.
     const streamDLQ = new sqs.Queue(this, 'StreamDLQ', {
@@ -551,7 +622,7 @@ export class SpacebookStack extends cdk.Stack {
       restApiName: 'SpaceBook API',
       cloudWatchRole: !sharedRole,
       defaultCorsPreflightOptions: {
-        allowOrigins: apigateway.Cors.ALL_ORIGINS,
+        allowOrigins: webOrigins,
         allowMethods: apigateway.Cors.ALL_METHODS,
         allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
       },
@@ -566,12 +637,19 @@ export class SpacebookStack extends cdk.Stack {
         methodOptions: {
           '/users/login/POST': { throttlingRateLimit: 20, throttlingBurstLimit: 40 },
           '/users/register/POST': { throttlingRateLimit: 20, throttlingBurstLimit: 40 },
+          '/users/password-reset/confirm/POST': { throttlingRateLimit: 20, throttlingBurstLimit: 40 },
+          '/users/verify-email/POST': { throttlingRateLimit: 20, throttlingBurstLimit: 40 },
+          // Every request for a reset link keeps a function busy for a fixed second (so that
+          // its duration says nothing), which makes a flood of them costlier than the others.
+          '/users/password-reset/POST': { throttlingRateLimit: 5, throttlingBurstLimit: 10 },
         },
       },
     });
 
     // Answers that API Gateway produces itself (a rejected token, throttling) do not pass
     // through a function, so they need the CORS header added here or the browser hides them.
+    // A gateway response can only carry a fixed value, so with several origins it names the
+    // first: pages from the others can not read these answers.
     for (const [name, type] of [
       ['Default4xx', apigateway.ResponseType.DEFAULT_4XX],
       ['Default5xx', apigateway.ResponseType.DEFAULT_5XX],
@@ -579,19 +657,26 @@ export class SpacebookStack extends cdk.Stack {
       api.addGatewayResponse(name, {
         type,
         responseHeaders: {
-          'Access-Control-Allow-Origin': "'*'",
+          'Access-Control-Allow-Origin': `'${webOrigins[0]}'`,
           'Access-Control-Allow-Headers': "'Content-Type,Authorization,Idempotency-Key'",
         },
       });
     }
 
-    // The few routes anyone may call: signing up, signing in, and browsing.
+    // The few routes anyone may call: signing up, signing in, using a link from a mail, and browsing.
     const open: apigateway.MethodOptions = { authorizationType: apigateway.AuthorizationType.NONE };
 
     // /users
     const usersResource = api.root.addResource('users');
     usersResource.addResource('register').addMethod('POST', new apigateway.LambdaIntegration(registerFn), open);
     usersResource.addResource('login').addMethod('POST', new apigateway.LambdaIntegration(loginFn), open);
+    // Whoever forgot a password can not sign in, and a link may be opened on a device that is not signed in.
+    const passwordReset = usersResource.addResource('password-reset');
+    passwordReset.addMethod('POST', new apigateway.LambdaIntegration(requestResetFn), open);
+    passwordReset.addResource('confirm').addMethod('POST', new apigateway.LambdaIntegration(confirmResetFn), open);
+    const verifyEmail = usersResource.addResource('verify-email');
+    verifyEmail.addMethod('POST', new apigateway.LambdaIntegration(verifyEmailFn), open);
+    verifyEmail.addResource('resend').addMethod('POST', new apigateway.LambdaIntegration(resendVerificationFn));
     const singleUser = usersResource.addResource('{userId}');
     singleUser.addMethod('GET', new apigateway.LambdaIntegration(getProfileFn));
     singleUser.addMethod('PUT', new apigateway.LambdaIntegration(updateUserFn));

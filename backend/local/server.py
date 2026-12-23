@@ -8,7 +8,13 @@ analytics queue running in-process. The frontend's default API URL already point
 Routes, handlers, each function's environment and which routes need a signed-in user are read
 from the synthesized CloudFormation template, so what answers here is what the stack would
 deploy. A protected route goes through the authorizer function first, as it does on API Gateway
-(without the caching).
+(without the caching). Preflight requests and the refusals API Gateway would produce itself get
+the CORS headers API Gateway would give them.
+
+Mail goes to an in-process mailbox and is printed here, so that a reset or confirmation link can
+be opened. Which origins may call (WEB_ORIGINS, default the frontend's dev server) and whether
+booking needs a confirmed address (REQUIRE_VERIFIED_EMAIL, default off) come from this process's
+environment, not from the template.
 """
 import argparse
 import importlib
@@ -38,6 +44,23 @@ def _resolve(value, resources):
     return "local"
 
 
+# Deployment settings that are decided on this machine (see runtime.py), whatever the stack was
+# synthesized with.
+SET_LOCALLY = ("MAIL_FROM", "REQUIRE_VERIFIED_EMAIL", "WEB_ORIGINS")
+
+
+def gateway_headers() -> dict:
+    """What API Gateway puts on the answers it produces itself: the first allowed origin, whoever asks."""
+    from common.http import cors_headers
+    return {**cors_headers(), "Content-Type": "application/json"}
+
+
+def preflight_headers(origin: str) -> dict:
+    """What API Gateway answers a preflight request with: the asking origin if it is allowed, else the first."""
+    from common.http import cors_headers
+    return {**cors_headers(origin), "Vary": "Origin", "Access-Control-Allow-Methods": "OPTIONS,GET,PUT,POST,DELETE,PATCH,HEAD"}
+
+
 def load_routes() -> list:
     """[(method, path regex, parameter names, handler function, needs sign-in)] from the template."""
     resources = json.loads(runtime.TEMPLATE.read_text())["Resources"]
@@ -61,7 +84,7 @@ def load_routes() -> list:
         # function its own environment before importing it.
         for name, value in function.get("Environment", {}).get("Variables", {}).items():
             # The secrets come from the environment here (see runtime.py), not from an ARN.
-            if name != "TZ" and not name.endswith("_ARN"):
+            if name != "TZ" and not name.endswith("_ARN") and name not in SET_LOCALLY:
                 os.environ[name] = _resolve(value, resources)
         module_name, function_name = function["Handler"].rsplit(".", 1)
         module = importlib.reload(importlib.import_module(module_name))
@@ -94,7 +117,6 @@ def authorize(headers: dict):
 
 def dispatch(routes: list, method: str, path: str, headers: dict, query: dict = None, body: str = None):
     """Answer one request: (status, headers, body text)."""
-    from common.http import CORS_HEADERS
     for route_method, pattern, names, function, protected in routes:
         match = pattern.match(path)
         if route_method != method or not match:
@@ -110,11 +132,11 @@ def dispatch(routes: list, method: str, path: str, headers: dict, query: dict = 
         if protected:
             context = authorize(headers)
             if context is None:
-                return 401, CORS_HEADERS, json.dumps({"message": "Unauthorized"})
+                return 401, gateway_headers(), json.dumps({"message": "Unauthorized"})
             event["requestContext"] = {"authorizer": context}
         reply = function(event, None)
         return reply["statusCode"], reply.get("headers", {}), reply.get("body", "")
-    return 404, CORS_HEADERS, json.dumps({"error": "No such route"})
+    return 404, gateway_headers(), json.dumps({"error": "No such route"})
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -129,16 +151,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         for name, value in headers.items():
             self.send_header(name, value)
-        self.send_header("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
 
     def _handle(self) -> None:
-        from common.http import CORS_HEADERS
         url = urlparse(self.path)
         if self.command == "OPTIONS":
-            return self._send(204, CORS_HEADERS, "")
+            return self._send(204, preflight_headers(self.headers.get("Origin") or ""), "")
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode() if length else None
         self._send(*dispatch(
@@ -156,6 +176,7 @@ def seed() -> None:
         ddb.put_item(TableName=config.users_table(), Item={
             "userId": user_id, "name": name, "email": email, "role": role, "tokenVersion": 0,
             "passwordHash": auth.hash_password("password"), "createdAt": clock.iso(clock.now()),
+            "emailVerified": True,
         })
         ddb.put_item(TableName=config.users_table(), Item={"userId": f"email#{email}", "ownerId": user_id})
     for space_id, name, kind, capacity in (
@@ -176,6 +197,7 @@ def serve(port: int = 3000, fresh: bool = False, quiet: bool = False):
         runtime.create_tables()
         seed()
     stack = runtime.LocalStack(consumers=2).start()
+    stack.mailbox.echo = not quiet
     Handler.routes = load_routes()
     # The review function publishes its own event; send it to the local queue as well.
     importlib.import_module("review.create_review").sns_client = stack.queue
@@ -191,6 +213,7 @@ def serve(port: int = 3000, fresh: bool = False, quiet: bool = False):
     if not quiet:
         print(f"SpaceBook API on http://localhost:{port}  ({len(Handler.routes)} routes)")
         print("log in as demo-user@example.com or demo-admin@example.com, password: password")
+        print(f"pages from {', '.join(config.web_origins())} may call; mail is printed here, not sent")
     return server, stack
 
 

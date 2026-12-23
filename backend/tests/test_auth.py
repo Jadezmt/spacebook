@@ -18,6 +18,9 @@ METHOD_ARN = "arn:aws:execute-api:us-west-2:123456789012:abc123/prod/GET/booking
 PUBLIC = {
     ("POST", "/users/register"), ("POST", "/users/login"), ("GET", "/spaces"), ("GET", "/spaces/{spaceId}"),
     ("GET", "/spaces/{spaceId}/availability"), ("GET", "/reviews"),
+    # Whoever forgot a password can not sign in, and a link from a mail may be opened on a device
+    # that is not signed in: the token in the link is what these three check.
+    ("POST", "/users/password-reset"), ("POST", "/users/password-reset/confirm"), ("POST", "/users/verify-email"),
 }
 
 
@@ -146,8 +149,9 @@ def test_guessing_a_password_is_cut_off_and_the_owner_gets_back_in_later(http, t
 def test_changing_the_email_moves_the_account_and_frees_the_old_address(http):
     user_id, token = http.sign_up("alice")
     http.sign_up("bob")
-    assert http.call("PUT", f"/users/{user_id}", {"email": "bob@example.com"}, token=token)[0] == 409
-    assert http.call("PUT", f"/users/{user_id}", {"email": "alice@new.example"}, token=token)[0] == 200
+    password = {"currentPassword": "correct horse"}
+    assert http.call("PUT", f"/users/{user_id}", {"email": "bob@example.com", **password}, token=token)[0] == 409
+    assert http.call("PUT", f"/users/{user_id}", {"email": "alice@new.example", **password}, token=token)[0] == 200
     assert http.call("POST", "/users/login", {"email": "alice@example.com", "password": "correct horse"})[0] == 401
     assert http.call("POST", "/users/login", {"email": "alice@new.example", "password": "correct horse"})[0] == 200
     http.sign_up("alice")       # the old address can be registered again
