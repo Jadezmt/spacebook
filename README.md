@@ -2,6 +2,12 @@
 
 A cloud-native shared space booking platform that allows users to discover, reserve, and check into shared spaces such as study rooms, meeting rooms, and gym slots.
 
+> **Booking lifecycle.** How a slot is booked, released, handed to the waitlist and counted, and
+> how that was tested and measured, is described in [BOOKING_LIFECYCLE.md](BOOKING_LIFECYCLE.md).
+>
+> **Access, presence and limits.** Sign-in and who may do what, the check-in code on a room's
+> display, and how much one person may hold: [ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md).
+
 ## Tech Stack
 
 | Layer        | Technology                          |
@@ -9,7 +15,9 @@ A cloud-native shared space booking platform that allows users to discover, rese
 | Frontend     | React (Vite), hosted on S3          |
 | API Layer    | AWS API Gateway (Lambda Proxy)      |
 | Compute      | AWS Lambda (Python 3.12)            |
-| Database     | AWS DynamoDB (with GSI for search)  |
+| Database     | AWS DynamoDB (with GSI for search, streams, transactions) |
+| Messaging    | AWS SNS + SQS, DynamoDB Streams     |
+| Timers       | Amazon EventBridge Scheduler        |
 | File Storage | AWS S3 (pre-signed URLs)            |
 | IaC          | AWS CDK (TypeScript)                |
 
@@ -29,8 +37,19 @@ A cloud-native shared space booking platform that allows users to discover, rese
 │   ├── bin/app.ts           # CDK app entry point
 │   ├── lib/spacebook-stack.ts  # Infrastructure stack
 │   ├── services/
+│   │   ├── common/          # Shared library: slots, booking state machine, waitlist, timers, events
 │   │   ├── user/            # User microservice (register, login, profile, update)
-│   │   └── space/           # Space microservice (CRUD, search, photo upload)
+│   │   ├── space/           # Space microservice (CRUD, search, photo upload)
+│   │   ├── booking/         # Book, cancel, check in, confirm an offer, availability
+│   │   ├── waitlist/        # Join, list, leave; promoter fed by the Slots stream
+│   │   ├── lifecycle/       # Bookings stream consumer and the per-booking deadline function
+│   │   ├── analytics/       # Event consumer and dashboard API
+│   │   ├── review/          # Reviews
+│   │   └── reminder/        # Check-in reminders
+│   ├── local/               # The whole backend on one machine (DynamoDB Local + stand-ins), dev server
+│   ├── tests/               # pytest suite (needs DynamoDB Local)
+│   ├── bench/               # Experiments, their results and graphs
+│   ├── tools/               # One-off migration scripts
 │   ├── cdk.json
 │   └── package.json
 ```
@@ -75,38 +94,89 @@ npm run dev
 
 Open http://localhost:5173 in your browser.
 
+### Running everything locally
+
+The backend can also run on one machine without AWS (DynamoDB Local plus in-process stand-ins
+for streams, timers and the queue). See [BOOKING_LIFECYCLE.md](BOOKING_LIFECYCLE.md#running-it).
+
 ## API Endpoints
+
+Every endpoint needs `Authorization: Bearer <token>` (the token from `/users/login`) except the
+ones marked *public*. The caller is whoever the token names; requests do not say who they are for.
 
 ### User Service
 
 | Method | Endpoint              | Description         |
 |--------|-----------------------|---------------------|
-| POST   | `/users/register`     | Register new user   |
-| POST   | `/users/login`        | Login               |
-| GET    | `/users/{userId}`     | Get user profile    |
-| PUT    | `/users/{userId}`     | Update user profile |
+| POST   | `/users/register`     | Register new user (*public*)   |
+| POST   | `/users/login`        | Sign in; returns a token valid for 8 hours (*public*) |
+| GET    | `/users/{userId}`     | Get a profile (your own; admins: anyone's) |
+| PUT    | `/users/{userId}`     | Update your profile. A new password signs every device out |
+| GET    | `/limits?date=`       | What you hold that day, next to what one person may hold |
 
 ### Space Service
 
 | Method | Endpoint                        | Description              |
 |--------|---------------------------------|--------------------------|
-| GET    | `/spaces`                       | List all spaces          |
-| POST   | `/spaces`                       | Create a space           |
-| GET    | `/spaces/{spaceId}`             | Get space details        |
-| PUT    | `/spaces/{spaceId}`             | Update a space           |
-| DELETE | `/spaces/{spaceId}`             | Delete a space           |
-| GET    | `/spaces/{spaceId}/upload-url`  | Get S3 pre-signed URL    |
+| GET    | `/spaces`                       | List all spaces (*public*)          |
+| POST   | `/spaces`                       | Create a space; it belongs to you   |
+| GET    | `/spaces/{spaceId}`             | Get space details (*public*)        |
+| PUT    | `/spaces/{spaceId}`             | Update a space (its creator or an admin) |
+| DELETE | `/spaces/{spaceId}`             | Delete a space (its creator or an admin) |
+| GET    | `/spaces/{spaceId}/upload-url`  | Get S3 pre-signed URL (its creator or an admin) |
+| PUT    | `/spaces/{spaceId}/presence`    | Require the display's code at check-in, or stop requiring it; returns the display's key |
 
 Query parameters for `GET /spaces`:
 - `type` — filter by space type (e.g., `Study Room`, `Meeting Room`, `Gym Slot`)
 - `search` — search by name
 
+### Booking Service
+
+| Method | Endpoint                                   | Description                                         |
+|--------|--------------------------------------------|-----------------------------------------------------|
+| GET    | `/spaces/{spaceId}/availability?date=`     | Slots of the day that are booked or held (*public*) |
+| POST   | `/bookings`                                | Book a time range (`Idempotency-Key` header makes retries safe) |
+| GET    | `/bookings`                                | Your bookings. Admins: `?userId=` or `?spaceId=&date=` |
+| GET    | `/bookings/{bookingId}`                    | Get a booking                                       |
+| PUT    | `/bookings/{bookingId}/cancel`             | Cancel a booking, or decline a waitlist offer       |
+| PUT    | `/bookings/{bookingId}/checkin`            | Check in (10 minutes before to 5 minutes after the start), with `{"code": "…"}` where the space requires it |
+| PUT    | `/bookings/{bookingId}/confirm`            | Accept a waitlist offer before it expires           |
+| PUT    | `/bookings/{bookingId}/dismiss`            | Mark a notification as read                         |
+
+Errors carry a `code`: `SLOT_TAKEN`, `WRONG_STATE`, `EXPIRED`, `CONFLICT`, `NOT_FOUND`, `BUSY`,
+`UNAUTHENTICATED`, `FORBIDDEN`, `LIMIT_REACHED` (with a `reason`), `CODE_REQUIRED`, `WRONG_CODE`,
+`TOO_MANY_ATTEMPTS`.
+
+### Waitlist Service
+
+| Method | Endpoint                          | Description                                   |
+|--------|-----------------------------------|-----------------------------------------------|
+| POST   | `/waitlist`                       | Queue for a time range that is taken          |
+| GET    | `/waitlist`                       | Your open waitlist entries                    |
+| DELETE | `/waitlist/{waitlistId}`          | Stop waiting                                  |
+
+### Reviews and Analytics
+
+| Method | Endpoint               | Description                    |
+|--------|------------------------|--------------------------------|
+| GET    | `/reviews`             | List reviews (*public*)        |
+| POST   | `/reviews`             | Review one of your bookings    |
+| GET    | `/analytics`           | Dashboard data (admin only)    |
+
 ## AWS Resources
 
-- **DynamoDB Tables**: `SpaceBook-Users`, `SpaceBook-Spaces`
+- **DynamoDB Tables**: `SpaceBook-Users`, `SpaceBook-Spaces`, `SpaceBook-Bookings` (stream),
+  `SpaceBook-Slots` (stream), `SpaceBook-Waitlist`, `SpaceBook-UserLimits`, `SpaceBook-Reviews`,
+  `SpaceBook-Analytics`
+- **Secrets Manager**: two generated keys, one that signs sign-in tokens and one that the
+  check-in codes are derived from
 - **S3 Bucket**: `spacebook-photos-{accountId}`
-- **Lambda Functions**: One per API endpoint (10 total)
-- **API Gateway**: Single REST API with CORS enabled
+- **Lambda Functions**: one per API endpoint, plus the API's authorizer, the stream consumers,
+  the deadline function, the reconciler and the analytics consumer (33 in total)
+- **API Gateway**: Single REST API with CORS enabled and a token authorizer on every route that
+  is not public
+- **SNS + SQS**: analytics events, with dead-letter queues
+- **EventBridge Scheduler**: one-time schedules in the `spacebook` group, one per booking deadline
 
 ## User Roles
 
@@ -133,5 +203,8 @@ aws dynamodb update-item \
 
 Replace `YOUR_USER_ID` with the target user's ID.
 
-After updating, the user must **log out and log back in** for the change to take effect (the role is returned in the login response and cached in the browser).
+The API applies the new role within five minutes without a new sign-in (the authorizer reads
+the role from the table and its answer is cached for that long). The user must still **log out
+and log back in** for the admin pages to appear, because the browser keeps the role from the
+login response.
 
