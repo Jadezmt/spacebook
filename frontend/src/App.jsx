@@ -57,7 +57,7 @@ export default function App() {
         if (!res.ok) return;
         const data = await res.json();
         setBookings(data.bookings || []);
-      } catch (e) {
+      } catch {
         /* ignore */
       }
     };

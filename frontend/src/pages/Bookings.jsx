@@ -300,7 +300,7 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
       <h1 className="section-title">My Bookings</h1>
       <p className="section-subtitle"><span>Manage your upcoming reservations</span></p>
 
-      {active.length === 0 && past.length === 0 && notifications.length === 0 && offers.length === 0 && waiting.length === 0 && (
+      {!loading && active.length === 0 && past.length === 0 && notifications.length === 0 && offers.length === 0 && waiting.length === 0 && (
         <div className="empty-state">
           <div className="emoji">📭</div>
           <p>No bookings yet. Go find a space!</p>
