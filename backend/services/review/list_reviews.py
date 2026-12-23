@@ -5,7 +5,7 @@ from decimal import Decimal
 import boto3
 from boto3.dynamodb.conditions import Key
 
-from common.http import with_cors
+from common.http import api
 
 dynamodb = boto3.resource("dynamodb")
 table = dynamodb.Table(os.environ["TABLE_NAME"])
@@ -23,7 +23,7 @@ def decimal_default(obj):
     raise TypeError
 
 
-@with_cors
+@api
 def handler(event, context):
     try:
         params = event.get("queryStringParameters") or {}
@@ -55,9 +55,5 @@ def handler(event, context):
             "body": json.dumps({"reviews": items}, default=decimal_default),
         }
 
-    except Exception as e:
-        return {
-            "statusCode": 500,
-            "headers": CORS_HEADERS,
-            "body": json.dumps({"error": str(e)}),
-        }
+    except Exception:
+        raise       # logged with its traceback and answered by @api; the caller is not told the cause

@@ -4,9 +4,10 @@ released or its offer ran out), offer them to the waitlist.
 """
 from collections import defaultdict
 
-from common import events, waitlist
+from common import events, log, waitlist
 
 
+@log.invocation
 def handler(event, context):
     freed = defaultdict(list)
     for record in event["Records"]:
@@ -22,4 +23,5 @@ def handler(event, context):
     for (space_id, date), keys in freed.items():
         # Any error propagates: the batch is retried, and promote() is safe to repeat.
         offers += len(waitlist.promote(space_id, date, freed=sorted(set(keys))))
+    log.info("slots_stream_batch", records=len(event["Records"]), groups=len(freed), offers=offers)
     return {"groups": len(freed), "offers": offers}

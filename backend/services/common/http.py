@@ -1,10 +1,10 @@
 """Request and response helpers for the API Gateway proxy integration."""
 import functools
 import json
-import traceback
+import time
 from decimal import Decimal
 
-from common import config
+from common import config, log, metrics
 from common.db import TransactionBusy
 from common.errors import ApiError
 
@@ -84,22 +84,56 @@ def with_cors(handler):
     return wrapped
 
 
+def _request_line(event: dict, reply: dict, started: float, failed: dict) -> None:
+    """
+    The one line every request leaves behind: what was asked, by whom, what was answered and
+    how long it took. It names the route and the ids in the path, never the body or a header.
+    """
+    status = reply.get("statusCode")
+    code = None
+    if isinstance(status, int) and status >= 400:
+        try:
+            code = json.loads(reply.get("body") or "{}").get("code")
+        except (TypeError, ValueError, AttributeError):
+            pass
+    code = code if isinstance(code, str) else None
+    counted = {metrics.REQUESTS_REFUSED: 1} if code in metrics.REFUSALS_COUNTED else None
+    caller = (event.get("requestContext") or {}).get("authorizer") or {}
+    log.write(
+        "error" if failed else "warning" if isinstance(status, int) and status >= 500 else "info",
+        "request",
+        metrics=counted, dimensions=("code",) if counted else (),
+        method=event.get("httpMethod"), route=event.get("resource"), params=event.get("pathParameters") or None,
+        status=status, durationMs=round((time.perf_counter() - started) * 1000, 1),
+        code=code, userId=caller.get("userId"), **failed,
+    )
+
+
 def api(handler):
-    """Turn ApiError into its HTTP response, and anything unexpected into a logged 500."""
+    """
+    Turn ApiError into its HTTP response and anything unexpected into a 500 that says nothing
+    about the cause, and write the request line. Every function behind the API goes through
+    here, so the line is written once per request whatever the outcome.
+    """
 
     @with_cors
     @functools.wraps(handler)
     def wrapped(event, context):
+        log.begin(context)
+        started = time.perf_counter()
+        failed = {}
         try:
-            return handler(event, context)
+            reply = handler(event, context)
         except ApiError as error:
             body = {"error": error.message, "code": error.code}
             body.update(error.details)
-            return respond(error.status, body)
+            reply = respond(error.status, body)
         except TransactionBusy:
-            return respond(503, {"error": "The system is busy, please try again", "code": "BUSY"})
+            reply = respond(503, {"error": "The system is busy, please try again", "code": "BUSY"})
         except Exception:
-            traceback.print_exc()
-            return respond(500, {"error": "Internal error", "code": "INTERNAL"})
+            failed = log.failure()      # the traceback goes on the request line, not to the caller
+            reply = respond(500, {"error": "Internal error", "code": "INTERNAL"})
+        _request_line(event, reply, started, failed)
+        return reply
 
     return wrapped

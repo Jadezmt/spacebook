@@ -20,10 +20,9 @@ nine in its batch run again.
 """
 import json
 import time
-import traceback
 from datetime import datetime
 
-from common import clock, config, db
+from common import clock, config, db, log, metrics
 
 COUNTER_MAP = {
     "booking_created": "totalBookings",
@@ -109,7 +108,7 @@ def operations_for(message: dict, now_iso: str) -> list:
 def process(message: dict) -> str:
     """Count one event. Returns "counted", "duplicate" or "ignored"."""
     if message.get("eventType") not in COUNTER_MAP:
-        print(f"Unknown event type: {message.get('eventType')}")
+        log.warning("analytics_event_ignored", eventType=str(message.get("eventType"))[:60])
         return "ignored"
     operations = operations_for(message, clock.iso(clock.now()))
     try:
@@ -121,6 +120,7 @@ def process(message: dict) -> str:
     return "counted"
 
 
+@log.invocation
 def handler(event, context):
     failures = []
     outcomes = {"counted": 0, "duplicate": 0, "ignored": 0}
@@ -129,7 +129,8 @@ def handler(event, context):
             envelope = json.loads(record["body"])
             outcomes[process(json.loads(envelope["Message"]))] += 1
         except Exception:
-            traceback.print_exc()
+            log.error("analytics_event_failed", messageId=record["messageId"])
             failures.append({"itemIdentifier": record["messageId"]})
-    print(json.dumps(outcomes))
+    log.info("analytics_batch", messages=len(event["Records"]), **outcomes,
+             metrics={metrics.ANALYTICS_EVENTS_FAILED: len(failures)})
     return {"batchItemFailures": failures}

@@ -12,6 +12,9 @@ import * as lambdaEventSources from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import * as cloudwatchActions from 'aws-cdk-lib/aws-cloudwatch-actions';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
 import * as path from 'path';
 
@@ -241,6 +244,13 @@ export class SpacebookStack extends cdk.Stack {
     // function that does not ask for more.
     const defaultMemory = Number(this.node.tryGetContext('functionMemory') ?? 512);
 
+    // X-Ray: API Gateway starts a trace for a sample of requests and each function adds its own
+    // segment, so a slow request shows where the time went. The stack gives each function's role
+    // the two X-Ray permissions this needs. It can not give them to a role it does not own, and
+    // without them the traces are lost at best and the deployment is refused at worst. So with
+    // -c labRoleArn tracing stays off unless the role is known to have them:  -c tracing=active
+    const traced = !sharedRole || this.node.tryGetContext('tracing') === 'active';
+
     const createPythonLambda = (
       name: string,
       servicePath: string,
@@ -248,6 +258,18 @@ export class SpacebookStack extends cdk.Stack {
       envVars: Record<string, string>,
       memorySize: number = defaultMemory,
     ): lambda.Function => {
+      // Left to itself Lambda creates a log group on the first invocation: one that keeps its
+      // logs for ever and that `cdk destroy` does not know about. This one belongs to the stack.
+      // A month covers looking into something reported a couple of weeks later (the dead-letter
+      // queues keep a message for 14 days). With -c labRoleArn the stack can not grant the role
+      // permission to write here, so the name stays under /aws/lambda/, the prefix an existing
+      // role such as LabRole is most likely to cover. It can not be the name Lambda would have
+      // used itself: in an account where the stack is already deployed those groups exist.
+      const logGroup = new logs.LogGroup(this, `${name}Logs`, {
+        logGroupName: `/aws/lambda/SpaceBook-${name}`,
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      });
       return new lambda.Function(this, name, {
         runtime: lambda.Runtime.PYTHON_3_12,
         code: servicesCode,
@@ -255,6 +277,8 @@ export class SpacebookStack extends cdk.Stack {
         role: sharedRole,
         timeout: cdk.Duration.seconds(15),
         memorySize,
+        logGroup,
+        tracing: traced ? lambda.Tracing.ACTIVE : lambda.Tracing.DISABLED,
         environment: {
           VENUE_TIMEZONE: venueTimezone,
           WEB_ORIGINS: webOrigins.join(','), // which pages may read a function's answer
@@ -633,6 +657,7 @@ export class SpacebookStack extends cdk.Stack {
         authorizationType: apigateway.AuthorizationType.CUSTOM,
       },
       deployOptions: {
+        tracingEnabled: traced,
         // Each attempt costs a password hash; this bounds what a flood of them can cost.
         methodOptions: {
           '/users/login/POST': { throttlingRateLimit: 20, throttlingBurstLimit: 40 },
@@ -726,6 +751,204 @@ export class SpacebookStack extends cdk.Stack {
     analyticsResource.addMethod('GET', new apigateway.LambdaIntegration(getAnalyticsFn));
 
     // ────────────────────────────────────────────
+    // Operations: alarms and a dashboard
+    // ────────────────────────────────────────────
+    // What each alarm means and what to do about it is in OPERATIONS.md. Nothing in this section
+    // needs an IAM policy, so it is the same with -c labRoleArn.
+
+    const alarmTopic = new sns.Topic(this, 'AlarmTopic', {
+      topicName: 'SpaceBook-Alarms',
+      displayName: 'SpaceBook alarms',
+    });
+    // Who is told is a deployment setting, not something to keep in the repository:
+    //   -c alarmEmail=someone@example.com
+    // The address is sent a confirmation message and receives nothing until its link is followed.
+    const alarmEmail: string | undefined = this.node.tryGetContext('alarmEmail');
+    if (alarmEmail) {
+      alarmTopic.addSubscription(new subscriptions.EmailSubscription(alarmEmail));
+    }
+
+    const five = cdk.Duration.minutes(5);
+    const notify = new cloudwatchActions.SnsAction(alarmTopic);
+    const alarms: cloudwatch.Alarm[] = [];
+
+    // Defaults, unless an alarm says otherwise:
+    //  * "at or above the threshold", because every threshold here is a count that should be zero;
+    //  * a period without data is not a breach. Almost every metric below is sparse: Lambda and
+    //    API Gateway write nothing while nothing is invoked, and SQS stops reporting on a queue
+    //    that has been empty for hours. With the default (missing data keeps the last state) an
+    //    alarm that fired once would stay red until the next datapoint, which may be days away.
+    const alarm = (
+      name: string,
+      description: string,
+      metric: cloudwatch.IMetric,
+      options: Pick<cloudwatch.AlarmProps, 'threshold' | 'evaluationPeriods'> & Partial<cloudwatch.AlarmProps>,
+    ): cloudwatch.Alarm => {
+      const created = new cloudwatch.Alarm(this, `${name}Alarm`, {
+        alarmName: `SpaceBook-${name}`,
+        alarmDescription: `${description} See OPERATIONS.md.`,
+        metric,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        ...options,
+      });
+      created.addAlarmAction(notify);
+      created.addOkAction(notify); // the same people are told when it is over
+      alarms.push(created);
+      return created;
+    };
+
+    // The numbers the functions write themselves (services/common/metrics.py has the list).
+    const counted = (metricName: string, options: cloudwatch.MetricOptions = {}): cloudwatch.Metric =>
+      new cloudwatch.Metric({ namespace: 'SpaceBook', metricName, statistic: 'Sum', period: five, ...options });
+
+    // Dead-letter queues. A message here has used up its retries and nothing will try it again,
+    // so one is enough, and the alarm stays red for as long as the message is in the queue.
+    for (const [name, queue, what] of [
+      ['StreamDLQ-NotEmpty', streamDLQ, 'A change to a booking or a slot could not be processed after 10 attempts.'],
+      ['AnalyticsDLQ-NotEmpty', analyticsDLQ, 'An analytics event could not be counted after 3 deliveries.'],
+    ] as const) {
+      alarm(name, what, queue.metricApproximateNumberOfMessagesVisible({ statistic: 'Maximum', period: five }), {
+        threshold: 1,
+        evaluationPeriods: 1,
+      });
+    }
+
+    // Requests answered with a 5XX, whether by a function (500 INTERNAL, 503 BUSY) or by API
+    // Gateway itself (a function that timed out, was throttled, or an authorizer that failed).
+    // One 503 under contention is by design and the client retries it; five in five minutes is
+    // people not being served. A fixed count, not a percentage: with a few requests a minute a
+    // percentage would fire on a single failure.
+    alarm('Api-5xx', 'The API answered 5 or more requests with a 5XX in five minutes.',
+      api.metricServerError({ statistic: 'Sum', period: five }), { threshold: 5, evaluationPeriods: 1 });
+
+    // The functions nobody is waiting for. When one fails no request fails with it: the stream,
+    // queue or scheduler retries quietly and the effect (an offer, a release, a count) is late.
+    // "Failing" is at least one failure in two of the last three five-minute periods: a failure
+    // that the retry fixed does not page anyone, a function that keeps failing does within
+    // fifteen minutes. A record that exhausts its retries in less time than that ends up in a
+    // dead-letter queue, which has its own alarm.
+    const persistent = { threshold: 1, evaluationPeriods: 3, datapointsToAlarm: 2 };
+
+    // The two consumers that report failures per record catch the exception to do so, and Lambda
+    // then sees a successful invocation. Their alarms add the failures the function counted itself.
+    const withReported = (fn: lambda.Function, reported: string): cloudwatch.MathExpression =>
+      new cloudwatch.MathExpression({
+        expression: 'FILL(errors, 0) + FILL(reported, 0)',
+        usingMetrics: { errors: fn.metricErrors({ statistic: 'Sum', period: five }), reported: counted(reported) },
+        label: 'failures',
+        period: five,
+      });
+    alarm('OnBookingChange-Failing', 'The Bookings stream consumer keeps failing: events are not published and timers are not armed.',
+      withReported(onBookingChangeFn, 'StreamRecordsFailed'), persistent);
+    alarm('ProcessAnalyticsEvent-Failing', 'The analytics consumer keeps failing: the dashboard counters are falling behind.',
+      withReported(processAnalyticsEventFn, 'AnalyticsEventsFailed'), persistent);
+    for (const [name, fn, what] of [
+      ['PromoteWaitlist-Failing', promoteWaitlistFn, 'The Slots stream consumer keeps failing: freed slots are not offered to the waitlist.'],
+      ['Deadline-Failing', deadlineFn, 'The deadline function keeps failing: no-shows are not released on time.'],
+      ['DeadlineSweep-Failing', sweepFn, 'The reconciler keeps failing: missed deadlines are not being caught.'],
+    ] as const) {
+      alarm(name, what, fn.metricErrors({ statistic: 'Sum', period: five }), persistent);
+    }
+    // The authorizer refuses a token by raising (that is how API Gateway is told to answer 401),
+    // so its Errors metric counts every expired session. It counts its real failures separately.
+    alarm('Authorizer-Failing', 'The authorizer keeps failing for a reason other than a bad token: signed-in users get 500.',
+      counted('AuthorizerFailures'), persistent);
+
+    // Throttling means the account ran out of concurrent executions, which is one cause for all
+    // functions, so one alarm over the six background functions together instead of six. It
+    // should never happen at this size; one throttled invocation is worth knowing about.
+    const background = [onBookingChangeFn, promoteWaitlistFn, deadlineFn, sweepFn, processAnalyticsEventFn, authorizerFn];
+    const throttles = new cloudwatch.MathExpression({
+      expression: background.map((_, index) => `FILL(t${index}, 0)`).join(' + '),
+      usingMetrics: Object.fromEntries(
+        background.map((fn, index) => [`t${index}`, fn.metricThrottles({ statistic: 'Sum', period: five })])),
+      label: 'throttles (all six)',
+      period: five,
+    });
+    alarm('Background-Throttles', 'Lambda throttled a background function or the authorizer: the account is out of concurrency.',
+      throttles, { threshold: 1, evaluationPeriods: 1 });
+
+    // How far behind the stream consumers are. Normally well under a second. More than a minute
+    // for three minutes in a row is not a slow batch any more: offers and timers are late. (An
+    // offer lasts ten minutes and the check-in grace is five, so minutes matter.) No datapoint
+    // means nothing was read, which is the usual state at night; a consumer that has stopped
+    // reading altogether also writes nothing, and is caught by the reconciler alarms below.
+    const iteratorAge = (fn: lambda.Function, label?: string): cloudwatch.Metric =>
+      fn.metric('IteratorAge', { statistic: 'Maximum', period: cdk.Duration.minutes(1), label });
+    for (const [name, fn, what] of [
+      ['BookingsStream-Behind', onBookingChangeFn, 'The Bookings stream consumer is more than a minute behind.'],
+      ['SlotsStream-Behind', promoteWaitlistFn, 'The Slots stream consumer is more than a minute behind.'],
+    ] as const) {
+      alarm(name, what, iteratorAge(fn), { threshold: 60_000, evaluationPeriods: 3 });
+    }
+
+    // The reconciler. Timers are the normal path; whatever the reconciler applies is a timer that
+    // was never armed or never fired. One is enough to look, because the usual number is zero.
+    alarm('Reconciler-Applied', 'The reconciler applied a deadline that its timer should have: timers are being missed.',
+      counted('ReconcilerApplied'), { threshold: 1, evaluationPeriods: 1 });
+    // Worse: every run of a quarter of an hour (about three) found something overdue. Either
+    // timers are missing wholesale or there is a booking the reconciler can not move.
+    alarm('Reconciler-NotCatchingUp', 'Every reconciler run for 15 minutes found overdue deadlines.',
+      counted('ReconcilerOverdue', { statistic: 'Minimum', period: cdk.Duration.minutes(15) }),
+      { threshold: 1, evaluationPeriods: 1 });
+    // The reconciler writes its two numbers on every run, zeros included. This is the one alarm
+    // where no data is the breach: three runs in a row without a datapoint means the safety net
+    // is not running, or no longer writes the metric the two alarms above depend on. Expect it
+    // to fire once when the stack is first deployed, before the reconciler has run.
+    alarm('Reconciler-Silent', 'The reconciler has not reported for 15 minutes.',
+      counted('ReconcilerOverdue', { statistic: 'SampleCount', period: cdk.Duration.minutes(15) }), {
+        threshold: 1,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+      });
+
+    // One page for whoever is looking: is it broken, is it being used, is anything piling up.
+    const dashboard = new cloudwatch.Dashboard(this, 'OperationsDashboard', { dashboardName: 'SpaceBook' });
+    const graph = (title: string, left: cloudwatch.IMetric[], right: cloudwatch.IMetric[] = []): cloudwatch.GraphWidget =>
+      new cloudwatch.GraphWidget({ title, left, right, width: 12, height: 6 });
+    dashboard.addWidgets(new cloudwatch.AlarmStatusWidget({ title: 'Alarms', alarms, width: 24, height: 4 }));
+    dashboard.addWidgets(
+      graph('API: requests and errors',
+        [api.metricCount({ statistic: 'Sum', period: five })],
+        [api.metricClientError({ statistic: 'Sum', period: five }), api.metricServerError({ statistic: 'Sum', period: five })]),
+      graph('API: latency (ms)',
+        [api.metricLatency({ statistic: 'p50', period: five }), api.metricLatency({ statistic: 'p99', period: five })]),
+    );
+    dashboard.addWidgets(
+      graph('Bookings and the waitlist',
+        ['BookingsCreated', 'NoShowReleases', 'OffersMade', 'OffersExpired'].map((name) => counted(name))),
+      graph('Requests refused',
+        ['SLOT_TAKEN', 'LIMIT_REACHED', 'BUSY'].map((code) => counted('RequestsRefused', { dimensionsMap: { code }, label: code }))),
+    );
+    dashboard.addWidgets(
+      graph('Reconciler (normally zero)', [counted('ReconcilerOverdue'), counted('ReconcilerApplied')]),
+      graph('Stream consumers: milliseconds behind, and failed records',
+        [iteratorAge(onBookingChangeFn, 'Bookings stream'), iteratorAge(promoteWaitlistFn, 'Slots stream')],
+        [counted('StreamRecordsFailed'), counted('AnalyticsEventsFailed')]),
+    );
+    dashboard.addWidgets(
+      graph('Background functions: errors and throttles',
+        [
+          // Not the authorizer's Errors: those are mostly refused tokens.
+          ...background.filter((fn) => fn !== authorizerFn)
+            .map((fn) => fn.metricErrors({ statistic: 'Sum', period: five, label: fn.node.id.replace(/Fn$/, '') })),
+          counted('AuthorizerFailures'),
+        ],
+        [throttles]),
+      graph('Queues: waiting, and dead-lettered',
+        [
+          analyticsQueue.metricApproximateNumberOfMessagesVisible({ statistic: 'Maximum', period: five, label: 'analytics queue' }),
+          analyticsQueue.metricApproximateAgeOfOldestMessage({ statistic: 'Maximum', period: five, label: 'oldest message (s)' }),
+        ],
+        [
+          streamDLQ.metricApproximateNumberOfMessagesVisible({ statistic: 'Maximum', period: five, label: 'StreamDLQ' }),
+          analyticsDLQ.metricApproximateNumberOfMessagesVisible({ statistic: 'Maximum', period: five, label: 'AnalyticsDLQ' }),
+        ]),
+    );
+
+    // ────────────────────────────────────────────
     // Outputs
     // ────────────────────────────────────────────
 
@@ -737,6 +960,11 @@ export class SpacebookStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'PhotosBucketName', {
       value: photosBucket.bucketName,
       description: 'S3 bucket for space photos',
+    });
+
+    new cdk.CfnOutput(this, 'AlarmTopicArn', {
+      value: alarmTopic.topicArn,
+      description: 'SNS topic the alarms notify; subscribe to it to be told',
     });
   }
 }

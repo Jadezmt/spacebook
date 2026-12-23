@@ -7,9 +7,9 @@ stream simply delivers the record again; nothing is lost and nothing is applied 
 """
 import json
 import os
-import traceback
+from collections import Counter
 
-from common import aws, bookings, clock, events, schedules, slots
+from common import aws, bookings, clock, events, log, metrics, schedules, slots
 from lifecycle import deadline
 
 
@@ -18,15 +18,16 @@ def _arm(kind: str, booking_id: str, when) -> None:
         deadline.run(kind, booking_id)  # already due
 
 
-def _handle(record: dict) -> None:
+def _handle(record: dict) -> list:
+    """Publish and arm for one change. Returns the events it stands for."""
     if record["eventName"] == "REMOVE":
-        return
+        return []
     old = events.image(record["dynamodb"].get("OldImage"))
     new = events.image(record["dynamodb"].get("NewImage"))
     types = events.from_change(old, new)
     before, after = (old or {}).get("status"), new.get("status")
     if before == after:
-        return
+        return []
 
     topic = os.environ.get("SNS_TOPIC_ARN", "")
     timestamp = new["statusHistory"][-1]["at"] if new.get("statusHistory") else clock.iso(clock.now())
@@ -48,15 +49,28 @@ def _handle(record: dict) -> None:
         schedules.cancel(schedules.OFFER, booking_id)
     if before == "confirmed" and after in ("cancelled", "checked_in"):
         schedules.cancel(schedules.NO_SHOW, booking_id)
+    return types
 
 
+@log.invocation
 def handler(event, context):
-    for record in event["Records"]:
+    records = event["Records"]
+    happened = Counter()
+    failures = []
+    for record in records:
         try:
-            _handle(record)
+            happened.update(_handle(record))
         except Exception:
-            traceback.print_exc()
+            sequence = record["dynamodb"]["SequenceNumber"]
+            keys = events.image(record["dynamodb"].get("Keys")) or {}
+            log.error("stream_record_failed", bookingId=keys.get("bookingId"), sequenceNumber=sequence)
             # Records of a shard are processed in order: report the first failure and the
             # stream redelivers from there.
-            return {"batchItemFailures": [{"itemIdentifier": record["dynamodb"]["SequenceNumber"]}]}
-    return {"batchItemFailures": []}
+            failures = [{"itemIdentifier": sequence}]
+            break
+    # A change is counted when its record has been handled completely, so one that is being
+    # retried is not counted once per attempt.
+    counted = {name: happened[event_type] for event_type, name in metrics.OF_EVENT.items()}
+    counted[metrics.STREAM_RECORDS_FAILED] = len(failures)
+    log.info("bookings_stream_batch", records=len(records), metrics=counted)
+    return {"batchItemFailures": failures}

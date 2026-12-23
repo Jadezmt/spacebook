@@ -13,7 +13,10 @@ sys.path.insert(0, str(HERE.parent))
 
 from local import runtime  # noqa: E402  (sets the environment and the import path)
 from botocore.client import BaseClient  # noqa: E402
-from common import aws, config  # noqa: E402
+from common import aws, config, log  # noqa: E402
+
+# The experiments print their own results; a log line per request would bury them.
+log.write = lambda *args, **kwargs: None
 
 RESULTS = HERE / "results" / "local"
 BASELINE = HERE / "_baseline"          # the previous implementation, checked out of git

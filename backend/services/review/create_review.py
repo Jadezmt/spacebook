@@ -7,7 +7,8 @@ from decimal import Decimal
 import boto3
 from boto3.dynamodb.conditions import Key
 
-from common.http import with_cors
+from common import log
+from common.http import api
 
 dynamodb = boto3.resource("dynamodb")
 review_table = dynamodb.Table(os.environ["TABLE_NAME"])
@@ -22,7 +23,7 @@ CORS_HEADERS = {
 }
 
 
-@with_cors
+@api
 def handler(event, context):
     try:
         body = json.loads(event.get("body", "{}"))
@@ -151,8 +152,8 @@ def handler(event, context):
                     }),
                     Subject="ReviewCreated",
                 )
-            except Exception as sns_err:
-                print(f"Failed to publish analytics event: {sns_err}")
+            except Exception:
+                log.error("analytics_publish_failed", eventType="review_created", bookingId=booking_id)
 
         return {
             "statusCode": 201,
@@ -160,9 +161,5 @@ def handler(event, context):
             "body": json.dumps(item),
         }
 
-    except Exception as e:
-        return {
-            "statusCode": 500,
-            "headers": CORS_HEADERS,
-            "body": json.dumps({"error": str(e)}),
-        }
+    except Exception:
+        raise       # logged with its traceback and answered by @api; the caller is not told the cause
