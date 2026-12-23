@@ -6,6 +6,8 @@ from decimal import Decimal
 import boto3
 from boto3.dynamodb.conditions import Key as DKey
 
+from common.http import api
+
 dynamodb = boto3.resource("dynamodb")
 analytics_table = dynamodb.Table(os.environ["ANALYTICS_TABLE_NAME"])
 
@@ -39,6 +41,7 @@ def query_by_type(metric_type, **kwargs):
     return items
 
 
+@api
 def handler(event, context):
     try:
         # Who is asking comes from the API's authorizer, which read the role from the Users table.
@@ -221,9 +224,5 @@ def handler(event, context):
             ),
         }
 
-    except Exception as e:
-        return {
-            "statusCode": 500,
-            "headers": CORS_HEADERS,
-            "body": json.dumps({"error": str(e)}),
-        }
+    except Exception:
+        raise       # logged with its traceback and answered by @api; the caller is not told the cause

@@ -4,6 +4,8 @@ import boto3
 from boto3.dynamodb.conditions import Key, Attr
 from decimal import Decimal
 
+from common.http import api
+
 dynamodb = boto3.resource('dynamodb')
 table = dynamodb.Table(os.environ['TABLE_NAME'])
 s3_client = boto3.client('s3')
@@ -34,6 +36,7 @@ def resolve_photo_url(item):
     return item
 
 
+@api
 def handler(event, context):
     try:
         params = event.get('queryStringParameters') or {}
@@ -63,9 +66,5 @@ def handler(event, context):
             'body': json.dumps({'spaces': items}, default=decimal_default),
         }
 
-    except Exception as e:
-        return {
-            'statusCode': 500,
-            'headers': CORS_HEADERS,
-            'body': json.dumps({'error': str(e)}),
-        }
+    except Exception:
+        raise       # logged with its traceback and answered by @api; the caller is not told the cause

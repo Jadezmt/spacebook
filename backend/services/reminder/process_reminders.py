@@ -8,6 +8,8 @@ if "TABLE_NAME" not in os.environ:
 import boto3
 from boto3.dynamodb.conditions import Attr
 
+from common import log
+
 dynamodb = boto3.resource("dynamodb")
 table = dynamodb.Table(os.environ["TABLE_NAME"])
 
@@ -20,6 +22,7 @@ def parse_time(time_str):
         return None
 
 
+@log.invocation
 def handler(event, context):
     try:
         now = datetime.now()
@@ -31,7 +34,6 @@ def handler(event, context):
 
         bookings = response.get("Items", [])
 
-        print(f"Scanning {len(bookings)} confirmed bookings...")
         upcoming_bookings = []
 
         for b in bookings:
@@ -42,9 +44,8 @@ def handler(event, context):
             if now <= start_time <= check_window_end:
                 upcoming_bookings.append(b)
 
-        print(f"Found {len(upcoming_bookings)} bookings starting within 10 minutes:")
-        for ub in upcoming_bookings:
-            print(json.dumps(ub, default=str))
+        log.info("reminder_scan", confirmed=len(bookings), upcoming=len(upcoming_bookings),
+                 bookingIds=[b.get("bookingId") for b in upcoming_bookings][:50])
 
         return {
             "statusCode": 200,
@@ -52,7 +53,7 @@ def handler(event, context):
         }
 
     except Exception as e:
-        print(f"Error processing reminders: {e}")
+        log.error("reminder_scan_failed")
         return {
             "statusCode": 500,
             "body": json.dumps({"error": str(e)}),
@@ -60,5 +61,4 @@ def handler(event, context):
 
 
 if __name__ == "__main__":
-    print("Running local test...")
     handler({}, None)

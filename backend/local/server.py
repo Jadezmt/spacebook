@@ -39,7 +39,7 @@ def _resolve(value, resources):
 
 
 def load_routes() -> list:
-    """[(method, path regex, parameter names, handler function, needs sign-in)] from the template."""
+    """[(method, path regex, parameter names, handler function, needs sign-in, path)] from the template."""
     resources = json.loads(runtime.TEMPLATE.read_text())["Resources"]
 
     def path_of(logical_id) -> str:
@@ -68,7 +68,7 @@ def load_routes() -> list:
         names = re.findall(r"{(\w+)}", path)
         pattern = re.compile("^" + re.sub(r"{\w+}", r"([^/]+)", path) + "$")
         protected = properties.get("AuthorizationType") == "CUSTOM"
-        routes.append((properties["HttpMethod"], pattern, names, getattr(module, function_name), protected))
+        routes.append((properties["HttpMethod"], pattern, names, getattr(module, function_name), protected, path))
     return routes
 
 
@@ -95,12 +95,13 @@ def authorize(headers: dict):
 def dispatch(routes: list, method: str, path: str, headers: dict, query: dict = None, body: str = None):
     """Answer one request: (status, headers, body text)."""
     from common.http import CORS_HEADERS
-    for route_method, pattern, names, function, protected in routes:
+    for route_method, pattern, names, function, protected, resource in routes:
         match = pattern.match(path)
         if route_method != method or not match:
             continue
         event = {
             "httpMethod": method,
+            "resource": resource,
             "path": path,
             "headers": dict(headers),
             "pathParameters": dict(zip(names, match.groups())) or None,
