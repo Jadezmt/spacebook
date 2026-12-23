@@ -41,7 +41,7 @@ def label_bars(axis, bars, texts) -> None:
 
 
 def contention(data) -> list:
-    free, taken = data["free"], data["taken"]
+    free = data["free"]
     rounds, clients = free["before"]["rounds"], free["before"]["clients"]
 
     figure, axis = plt.subplots(figsize=(5.6, 3.6))

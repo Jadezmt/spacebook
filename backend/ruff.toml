@@ -1,0 +1,14 @@
+line-length = 140
+target-version = "py312"
+extend-exclude = ["cdk.out", "cdk.out.aws", "node_modules", "bench/_baseline"]
+
+[lint]
+select = ["E", "F", "W", "B", "UP"]
+ignore = [
+    "B905",    # zip() over lists built side by side
+    "UP017",   # timezone.utc reads fine
+]
+
+[lint.per-file-ignores]
+# The benchmarks define a worker inside each round and run it to completion in that round.
+"bench/*" = ["B023"]

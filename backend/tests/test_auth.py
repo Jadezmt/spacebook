@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from common import auth, aws, config, keys, users
-from local import runtime, server
+from local import runtime
 from tests.support import DAY, at
 from user import authorizer
 

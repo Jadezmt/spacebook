@@ -62,7 +62,7 @@ def test_a_random_concurrent_day_keeps_every_invariant(time, seed):
     statuses, refusals = set(), set()
     try:
         time.set(f"{DAY}T08:30:00")
-        for step in range(44):                       # 08:30 to 19:30 in 15-minute steps
+        for _ in range(44):                          # 08:30 to 19:30 in 15-minute steps
             now = time.now()
             first_open = max(0, ((now.hour - 9) * 60 + now.minute) // 30)
             actions = [a for a in (random_action(api, rng, min(first_open, 19)) for _ in range(30)) if a]

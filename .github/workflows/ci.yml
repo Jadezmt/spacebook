@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # The same Python as the Lambda runtime in lib/spacebook-stack.ts.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install
+        run: |
+          npm ci
+          pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check .
+
+      # The tests build their tables from this template, so a stack that does not
+      # synthesize fails here.
+      - name: Synthesize the stack
+        run: npx cdk synth -q
+
+      - name: Start DynamoDB Local
+        run: |
+          docker run -d --name ddb -p 8000:8000 amazon/dynamodb-local \
+            -jar DynamoDBLocal.jar -inMemory -sharedDb
+          for attempt in $(seq 1 30); do
+            if curl -s -o /dev/null http://localhost:8000; then exit 0; fi
+            sleep 1
+          done
+          echo "DynamoDB Local did not start"; docker logs ddb; exit 1
+
+      - name: Test
+        run: python -m pytest tests -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

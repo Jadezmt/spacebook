@@ -27,7 +27,9 @@ def epoch() -> int:
 def set_source(source) -> None:
     global _source, _epoch
     _source = source
-    _epoch = lambda: source().timestamp()      # tests move both clocks together
+
+    def _epoch() -> float:                     # tests move both clocks together
+        return source().timestamp()
 
 
 def reset() -> None:
