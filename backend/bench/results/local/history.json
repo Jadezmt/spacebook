@@ -1,0 +1,158 @@
+{
+  "sizes": [
+    0,
+    500,
+    1000,
+    2000,
+    4000,
+    8000
+  ],
+  "before": [
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 7.06,
+        "p95_ms": 8.51,
+        "p99_ms": 9.15,
+        "mean_ms": 6.93
+      },
+      "read_units_per_request": 1.38,
+      "taken_slots_tried": 0,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 10.38,
+        "p95_ms": 13.6,
+        "p99_ms": 17.26,
+        "mean_ms": 10.54
+      },
+      "read_units_per_request": 20.45,
+      "taken_slots_tried": 42,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 14.19,
+        "p95_ms": 17.94,
+        "p99_ms": 22.3,
+        "mean_ms": 14.83
+      },
+      "read_units_per_request": 39.89,
+      "taken_slots_tried": 42,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 22.28,
+        "p95_ms": 24.92,
+        "p99_ms": 30.3,
+        "mean_ms": 22.67
+      },
+      "read_units_per_request": 78.5,
+      "taken_slots_tried": 42,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 39.96,
+        "p95_ms": 45.15,
+        "p99_ms": 48.24,
+        "mean_ms": 40.45
+      },
+      "read_units_per_request": 155.72,
+      "taken_slots_tried": 42,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 78.19,
+        "p95_ms": 89.18,
+        "p99_ms": 104.49,
+        "mean_ms": 80.12
+      },
+      "read_units_per_request": 310.17,
+      "taken_slots_tried": 41,
+      "taken_slots_booked_again": 0
+    }
+  ],
+  "after": [
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 6.61,
+        "p95_ms": 8.99,
+        "p99_ms": 10.03,
+        "mean_ms": 6.83
+      },
+      "read_units_per_request": 0.5,
+      "taken_slots_tried": 0,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 7.76,
+        "p95_ms": 14.13,
+        "p99_ms": 16.24,
+        "mean_ms": 8.08
+      },
+      "read_units_per_request": 0.5,
+      "taken_slots_tried": 42,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 3.73,
+        "p95_ms": 4.08,
+        "p99_ms": 4.91,
+        "mean_ms": 3.8
+      },
+      "read_units_per_request": 0.5,
+      "taken_slots_tried": 42,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 3.74,
+        "p95_ms": 5.33,
+        "p99_ms": 6.27,
+        "mean_ms": 3.99
+      },
+      "read_units_per_request": 0.5,
+      "taken_slots_tried": 42,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 3.56,
+        "p95_ms": 3.81,
+        "p99_ms": 4.03,
+        "mean_ms": 3.58
+      },
+      "read_units_per_request": 0.5,
+      "taken_slots_tried": 42,
+      "taken_slots_booked_again": 0
+    },
+    {
+      "latency": {
+        "n": 60,
+        "p50_ms": 3.54,
+        "p95_ms": 4.26,
+        "p99_ms": 5.2,
+        "mean_ms": 3.68
+      },
+      "read_units_per_request": 0.5,
+      "taken_slots_tried": 41,
+      "taken_slots_booked_again": 0
+    }
+  ]
+}

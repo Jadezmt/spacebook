@@ -1,0 +1,80 @@
+{
+  "api": "<api url>",
+  "run": "af625087",
+  "at": "2026-12-16T21:23:25",
+  "idempotency": {
+    "trials": 10,
+    "trials_with_one_booking_returned_to_all": 10,
+    "statuses": {
+      "[200, 200, 200, 200, 200, 200, 200, 200, 200, 201]": 10
+    }
+  },
+  "contention": {
+    "clients": 50,
+    "rounds": 20,
+    "statuses": {
+      "409": 980,
+      "201": 20
+    },
+    "winners_per_round": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "bookings_holding_each_slot": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "rounds_with_exactly_one_winner": 20,
+    "requests_sent": 2027,
+    "requests_refused_by_the_platform": 1027,
+    "latency_ms": {
+      "p50": 137.4,
+      "p95": 228.0,
+      "p99": 281.9
+    }
+  },
+  "waitlist": {
+    "repeats": 10,
+    "offers_seen": 10,
+    "cancel_to_offer_ms": {
+      "median": 339.8,
+      "max": 634.5
+    }
+  }
+}

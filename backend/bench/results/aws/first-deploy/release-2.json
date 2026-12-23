@@ -1,0 +1,14 @@
+{
+  "api": "<api url>",
+  "run": "63d417b4",
+  "at": "2026-12-16T09:57:30",
+  "release": {
+    "bookings": 5,
+    "released": 5,
+    "seconds_after_deadline": {
+      "min": 1.0,
+      "median": 14.0,
+      "max": 47.0
+    }
+  }
+}

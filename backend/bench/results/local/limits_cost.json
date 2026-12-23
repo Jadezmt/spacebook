@@ -1,0 +1,88 @@
+{
+  "without limits": {
+    "alone": {
+      "requests": 400,
+      "latency": {
+        "n": 400,
+        "p50_ms": 3.85,
+        "p95_ms": 6.11,
+        "p99_ms": 6.75,
+        "mean_ms": 4.17
+      }
+    },
+    "free": {
+      "clients": 50,
+      "rounds": 60,
+      "statuses": {
+        "409": 2940,
+        "201": 60
+      },
+      "rounds_with_the_wrong_number_of_winners": 0,
+      "latency": {
+        "n": 3000,
+        "p50_ms": 42.39,
+        "p95_ms": 54.48,
+        "p99_ms": 61.68,
+        "mean_ms": 42.34
+      }
+    },
+    "taken": {
+      "clients": 50,
+      "rounds": 60,
+      "statuses": {
+        "409": 3000
+      },
+      "rounds_with_the_wrong_number_of_winners": 0,
+      "latency": {
+        "n": 3000,
+        "p50_ms": 30.68,
+        "p95_ms": 38.57,
+        "p99_ms": 40.8,
+        "mean_ms": 30.02
+      }
+    }
+  },
+  "with limits": {
+    "alone": {
+      "requests": 400,
+      "latency": {
+        "n": 400,
+        "p50_ms": 5.6,
+        "p95_ms": 6.99,
+        "p99_ms": 7.63,
+        "mean_ms": 5.48
+      }
+    },
+    "free": {
+      "clients": 50,
+      "rounds": 60,
+      "statuses": {
+        "409": 2940,
+        "201": 60
+      },
+      "rounds_with_the_wrong_number_of_winners": 0,
+      "latency": {
+        "n": 3000,
+        "p50_ms": 44.81,
+        "p95_ms": 67.2,
+        "p99_ms": 78.8,
+        "mean_ms": 45.86
+      }
+    },
+    "taken": {
+      "clients": 50,
+      "rounds": 60,
+      "statuses": {
+        "409": 3000
+      },
+      "rounds_with_the_wrong_number_of_winners": 0,
+      "latency": {
+        "n": 3000,
+        "p50_ms": 30.88,
+        "p95_ms": 39.4,
+        "p99_ms": 41.95,
+        "mean_ms": 30.34
+      }
+    }
+  }
+}

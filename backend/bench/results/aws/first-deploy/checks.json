@@ -1,0 +1,64 @@
+{
+  "api": "<api url>",
+  "run": "5ba4a66d",
+  "at": "2026-12-16T09:57:31",
+  "idempotency": {
+    "statuses": [
+      200,
+      200,
+      200,
+      200,
+      200,
+      201,
+      409,
+      409,
+      409,
+      409
+    ],
+    "distinct_bookings": 2
+  },
+  "contention": {
+    "clients": 50,
+    "rounds": 20,
+    "statuses": {
+      "409": 980,
+      "201": 20
+    },
+    "winners_per_round": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "rounds_with_exactly_one_winner": 20,
+    "latency_ms": {
+      "p50": 159.1,
+      "p95": 349.3,
+      "p99": 1560.4
+    }
+  },
+  "waitlist": {
+    "repeats": 10,
+    "offers_seen": 10,
+    "cancel_to_offer_ms": {
+      "median": 306.5,
+      "max": 785.5
+    }
+  }
+}

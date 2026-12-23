@@ -1,0 +1,10 @@
+{
+  "api": "<api url>",
+  "run": "cecf24c5",
+  "at": "2026-12-16T20:57:39",
+  "release": {
+    "bookings": 5,
+    "released": 0,
+    "seconds_after_deadline": null
+  }
+}

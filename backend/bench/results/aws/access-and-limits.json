@@ -1,0 +1,203 @@
+{
+  "api": "<api url>",
+  "region": "us-west-2",
+  "run": "46948231",
+  "at": "2026-12-21T18:58:43",
+  "access": {
+    "no_token": 401,
+    "no_token_answer_has_cors_header": true,
+    "forged_token": 401,
+    "unsigned_token": 401,
+    "booking_belongs_to_the_signed_in_user": true,
+    "someone_elses_booking": {
+      "read": 403,
+      "cancel": 403,
+      "list": 403,
+      "list_by_room": 403
+    },
+    "someone_elses_room": 403,
+    "analytics_as_a_normal_user": 403,
+    "own_booking_cancel": 200,
+    "sign_in_ms": {
+      "median": 523.2,
+      "max": 539.0
+    },
+    "seven_wrong_passwords": [
+      401,
+      401,
+      401,
+      401,
+      401,
+      429,
+      429
+    ],
+    "password_change": 200,
+    "old_token_refused_after_seconds": 303.7,
+    "new_password_signs_in": 200
+  },
+  "contention": {
+    "clients": 50,
+    "rounds": 20,
+    "answers": {
+      "409 SLOT_TAKEN": 980,
+      "201": 20
+    },
+    "winners_per_round": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "bookings_holding_each_slot": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "rounds_with_exactly_one_winner": 20,
+    "requests_sent": 2159,
+    "requests_sent_again": 1159,
+    "latency_ms": {
+      "p50": 146.0,
+      "p95": 248.8,
+      "p99": 1888.2
+    }
+  },
+  "idempotency": {
+    "trials": 10,
+    "trials_with_one_booking_returned_to_all": 10,
+    "statuses": {
+      "[200, 200, 200, 200, 200, 200, 200, 200, 200, 201]": 10
+    }
+  },
+  "limits": {
+    "twelve_rooms_at_twelve_times": {
+      "answers": {
+        "409 ACTIVE_LIMIT": 9,
+        "201": 3
+      },
+      "bookings_the_server_holds": 3,
+      "slots_counted": 3,
+      "active_counted": 3
+    },
+    "twelve_rooms_at_the_same_time": {
+      "answers": {
+        "409 OVERLAP": 11,
+        "201": 1
+      },
+      "bookings_the_server_holds": 1,
+      "slots_counted": 1,
+      "active_counted": 1
+    },
+    "limits": {
+      "bookings_at_a_time": 3,
+      "rooms_at_one_time": 1
+    }
+  },
+  "waitlist": {
+    "repeats": 10,
+    "offers_seen": 10,
+    "cancel_to_offer_ms": {
+      "median": 129.4,
+      "max": 1644.0
+    }
+  },
+  "presence": {
+    "turned_on_by_someone_else": 403,
+    "without_a_code": "400 CODE_REQUIRED",
+    "wrong_code": "403 WRONG_CODE (4 left)",
+    "code_from_ninety_seconds_ago": "403 WRONG_CODE",
+    "code_on_the_display": "200 checked_in by code"
+  },
+  "release_first_attempt": {
+    "bookings": 5,
+    "released": 4,
+    "seconds_after_deadline": {
+      "min": 2.0,
+      "median": 11.5,
+      "max": 23.0
+    },
+    "note": "The computer running the check went to sleep for 14 minutes at the deadline, so it stopped asking. The table showed all five released 2, 5, 18, 23 and 43 s after their deadlines. Repeated below with sleep prevented."
+  },
+  "release": {
+    "bookings": 5,
+    "released": 5,
+    "seconds_after_deadline": {
+      "min": 4.0,
+      "median": 21.0,
+      "max": 47.0
+    },
+    "run": "1dd4d398",
+    "at": "2026-12-21T23:15:47"
+  },
+  "function_durations_ms": {
+    "source": "REPORT lines in the functions' logs for the whole run",
+    "authorizer": {
+      "invocations": 180,
+      "p50": 12.9,
+      "p95": 1521.8,
+      "max": 1789.6,
+      "cold_starts": 13,
+      "init_ms": "293-357"
+    },
+    "login": {
+      "invocations": 121,
+      "p50": 405.8,
+      "p95": 815.9,
+      "max": 847.8,
+      "cold_starts": 9,
+      "max_memory_mb": 109
+    },
+    "register": {
+      "invocations": 102,
+      "p50": 418.4,
+      "p95": 776.6,
+      "max": 842.0,
+      "cold_starts": 10
+    },
+    "create_booking": {
+      "invocations": 1147,
+      "p50": 35.2,
+      "p95": 133.0,
+      "max": 1459.1,
+      "cold_starts": 11
+    }
+  },
+  "browser_preflight": {
+    "OPTIONS /bookings": 204,
+    "allow_headers": "Content-Type,Authorization,Idempotency-Key",
+    "401_without_token_has_allow_origin": true
+  }
+}

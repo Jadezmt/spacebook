@@ -1,0 +1,33 @@
+{
+  "sizes": [
+    1000,
+    4000,
+    16000
+  ],
+  "rows": [
+    {
+      "bookings": 1000,
+      "dashboard_read_units": 16.5,
+      "dashboard_ms": 40.1,
+      "scan_read_units": 35.5,
+      "saving_percent": 53.5,
+      "old_noshow_job_read_units_per_day": 25560
+    },
+    {
+      "bookings": 4000,
+      "dashboard_read_units": 23.5,
+      "dashboard_ms": 73.8,
+      "scan_read_units": 142.0,
+      "saving_percent": 83.5,
+      "old_noshow_job_read_units_per_day": 102240
+    },
+    {
+      "bookings": 16000,
+      "dashboard_read_units": 24.0,
+      "dashboard_ms": 69.2,
+      "scan_read_units": 567.5,
+      "saving_percent": 95.8,
+      "old_noshow_job_read_units_per_day": 408600
+    }
+  ]
+}

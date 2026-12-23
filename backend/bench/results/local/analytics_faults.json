@@ -1,0 +1,66 @@
+{
+  "redelivery": 0.1,
+  "fault_per_call": 0.01,
+  "before": {
+    "label": "before",
+    "events": 3000,
+    "delivery": {
+      "invocations": 579,
+      "invocations_with_failures": 275,
+      "dead_lettered": 270
+    },
+    "totals": {
+      "DAYOFWEEK": 2849,
+      "DATE": 2792,
+      "SPACEDATE": 2733,
+      "SPACE": 2937,
+      "SUMMARY": 2905,
+      "TIMESLOT": 2872,
+      "USER": 2764,
+      "HEATMAP": 2822
+    },
+    "error": {
+      "DATE": -208,
+      "DAYOFWEEK": -151,
+      "HEATMAP": -178,
+      "SPACE": -63,
+      "SPACEDATE": -267,
+      "SUMMARY": -95,
+      "TIMESLOT": -128,
+      "USER": -236
+    },
+    "worst_error": -267,
+    "dimensions_wrong": 8
+  },
+  "after": {
+    "label": "after",
+    "events": 3000,
+    "delivery": {
+      "invocations": 363,
+      "invocations_with_failures": 213,
+      "dead_lettered": 3
+    },
+    "totals": {
+      "DAYOFWEEK": 3000,
+      "DATE": 3000,
+      "SPACEDATE": 3000,
+      "SPACE": 3000,
+      "SUMMARY": 3000,
+      "TIMESLOT": 3000,
+      "USER": 3000,
+      "HEATMAP": 3000
+    },
+    "error": {
+      "DATE": 0,
+      "DAYOFWEEK": 0,
+      "HEATMAP": 0,
+      "SPACE": 0,
+      "SPACEDATE": 0,
+      "SUMMARY": 0,
+      "TIMESLOT": 0,
+      "USER": 0
+    },
+    "worst_error": 0,
+    "dimensions_wrong": 0
+  }
+}
