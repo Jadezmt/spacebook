@@ -7,6 +7,9 @@ A cloud-native shared space booking platform that allows users to discover, rese
 >
 > **Access, presence and limits.** Sign-in and who may do what, the check-in code on a room's
 > display, and how much one person may hold: [ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md).
+>
+> **Operations.** What is logged and how to query it, the alarms and what to do when one fires,
+> and what is still missing: [OPERATIONS.md](OPERATIONS.md).
 
 ## Tech Stack
 
@@ -177,6 +180,8 @@ Errors carry a `code`: `SLOT_TAKEN`, `WRONG_STATE`, `EXPIRED`, `CONFLICT`, `NOT_
   is not public
 - **SNS + SQS**: analytics events, with dead-letter queues
 - **EventBridge Scheduler**: one-time schedules in the `spacebook` group, one per booking deadline
+- **CloudWatch**: a log group per function (30 days), 15 alarms that notify the SNS topic
+  `SpaceBook-Alarms`, the dashboard `SpaceBook`, and X-Ray tracing
 
 ## User Roles
 
