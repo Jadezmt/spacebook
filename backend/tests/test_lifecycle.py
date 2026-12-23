@@ -38,8 +38,11 @@ def test_a_booking_nobody_checks_into_is_released_five_minutes_after_the_start(a
     assert api.book("bob", "09:30", "10:00")[0] == 201, "the rest of the released time can be booked"
 
 
-def test_check_in_is_only_possible_inside_its_window(api, time):
+def test_check_in_is_only_possible_inside_its_window(api, stack, time):
     booking = api.booked("alice", "09:00", "10:00")
+    # Let the timer be armed before the clock moves: a consumer that first sees the booking
+    # after its deadline applies the deadline itself, which is right, and not what is tested here.
+    stack.settle()
     time.set(f"{DAY}T08:49:00")
     assert api.check_in(booking["bookingId"])[0] == 400
     time.set(f"{DAY}T09:05:01")

@@ -30,3 +30,20 @@ def get(name: str) -> bytes:
 
 def reset() -> None:
     _cache.clear()
+
+
+def preload() -> None:
+    """
+    Read this function's keys while its container starts, for the same reason common/aws.py
+    builds its client then. A failure is left for the first request to report.
+    """
+    for name in (AUTH, CHECKIN):
+        if os.environ.get(f"{name}_ARN"):
+            try:
+                get(name)
+            except Exception:       # noqa: BLE001  (reported by get() when a request needs the key)
+                pass
+
+
+if aws.on_lambda() and os.environ.get("EAGER_CLIENTS", "1") != "0":
+    preload()

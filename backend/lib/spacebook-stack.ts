@@ -200,12 +200,18 @@ export class SpacebookStack extends cdk.Stack {
       exclude: ['**/__pycache__', '**/*.pyc'],
     });
 
+    // Memory also sets the CPU share. Measured on AWS (bench/results/aws/cold-start.json): at
+    // 512 MB a booking takes 12 ms against 32 ms at 256 MB, so it costs less per request as well;
+    // 1,024 MB is barely faster and costs more. -c functionMemory=... changes it for every
+    // function that does not ask for more.
+    const defaultMemory = Number(this.node.tryGetContext('functionMemory') ?? 512);
+
     const createPythonLambda = (
       name: string,
       servicePath: string,
       handler: string,
       envVars: Record<string, string>,
-      memorySize: number = 256,
+      memorySize: number = defaultMemory,
     ): lambda.Function => {
       return new lambda.Function(this, name, {
         runtime: lambda.Runtime.PYTHON_3_12,

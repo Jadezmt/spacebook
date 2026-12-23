@@ -4,6 +4,8 @@ AWS clients, created once per container.
 The DynamoDB client is the resource-level one, so items go in and out as plain Python values.
 `override` lets the local runtime and the tests plug in stand-ins for the scheduler and SNS.
 """
+import os
+
 import boto3
 from botocore.config import Config
 
@@ -39,3 +41,15 @@ def override(name: str, client) -> None:
 
 def reset() -> None:
     _clients.clear()
+
+
+def on_lambda() -> bool:
+    return bool(os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+
+
+# Building a client means loading and parsing the service's description, which is slow on a
+# small function: it used to happen inside the first request a new container served. Done here
+# it happens while the container starts, before any request is waiting on it. EAGER_CLIENTS=0
+# restores the old behaviour for comparison.
+if on_lambda() and os.environ.get("EAGER_CLIENTS", "1") != "0":
+    ddb()

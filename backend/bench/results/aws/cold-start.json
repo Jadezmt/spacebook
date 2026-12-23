@@ -1,0 +1,113 @@
+{
+  "what": "Cold and warm run times of the authorizer and the create-booking function, from the REPORT lines in their logs, while bench.live_check's contention check sent 50 users with never-used tokens at one slot (account limit: 10 concurrent executions). 'first_request_ms' is the handler's duration on a container's first request; 'init_ms' is the container's start-up before it.",
+  "at": "2026-12-22",
+  "region": "us-west-2",
+  "variants": [
+    {
+      "clients_built": "inside the first request",
+      "memory_mb": 256,
+      "authorizer": {
+        "cold_starts": 9,
+        "first_request_ms": {
+          "median": 1507,
+          "min": 1480,
+          "max": 1602
+        },
+        "init_ms": 368,
+        "warm_ms": 14.3
+      },
+      "create_booking": {
+        "cold_starts": 10,
+        "first_request_ms": {
+          "median": 1310,
+          "min": 1256,
+          "max": 1337
+        },
+        "init_ms": 371,
+        "warm_ms": 30.8
+      }
+    },
+    {
+      "clients_built": "while the container starts",
+      "memory_mb": 256,
+      "authorizer": {
+        "cold_starts": 9,
+        "first_request_ms": {
+          "median": 96,
+          "min": 86,
+          "max": 102
+        },
+        "init_ms": 603,
+        "warm_ms": 13.1
+      },
+      "create_booking": {
+        "cold_starts": 10,
+        "first_request_ms": {
+          "median": 173,
+          "min": 147,
+          "max": 210
+        },
+        "init_ms": 550,
+        "warm_ms": 32.3
+      }
+    },
+    {
+      "clients_built": "while the container starts",
+      "memory_mb": 512,
+      "authorizer": {
+        "cold_starts": 8,
+        "first_request_ms": {
+          "median": 45,
+          "min": 32,
+          "max": 67
+        },
+        "init_ms": 625,
+        "warm_ms": 6.8
+      },
+      "create_booking": {
+        "cold_starts": 10,
+        "first_request_ms": {
+          "median": 76,
+          "min": 67,
+          "max": 109
+        },
+        "init_ms": 556,
+        "warm_ms": 12.2
+      }
+    },
+    {
+      "clients_built": "while the container starts",
+      "memory_mb": 1024,
+      "authorizer": {
+        "cold_starts": 6,
+        "first_request_ms": {
+          "median": 29,
+          "min": 25,
+          "max": 36
+        },
+        "init_ms": 544,
+        "warm_ms": 6.1
+      },
+      "create_booking": {
+        "cold_starts": 10,
+        "first_request_ms": {
+          "median": 48,
+          "min": 41,
+          "max": 69
+        },
+        "init_ms": 577,
+        "warm_ms": 10.9
+      }
+    }
+  ],
+  "warm_booking_cost_mb_ms": {
+    "256": 8269,
+    "512": 6246,
+    "1024": 11162
+  },
+  "notes": [
+    "One run per variant; 6 to 10 cold starts each.",
+    "The first variant was measured over 20 rounds, the others over 4; cold starts happen in the first round either way.",
+    "Start-up (init) takes about the same at every memory size, so it is not limited by the configured memory."
+  ]
+}
