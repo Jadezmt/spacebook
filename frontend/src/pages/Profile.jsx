@@ -35,14 +35,15 @@ export default function Profile({ user, onLogin }) {
       const body = {};
       if (name.trim() && name.trim() !== user.name) body.name = name.trim();
       if (email.trim().toLowerCase() !== user.email) body.email = email.trim().toLowerCase();
-      if (newPassword) {
+      // A new email address or password needs the current password; a new name does not.
+      if (newPassword || body.email) {
         if (!currentPassword) {
-          showToast('Current password is required to set a new password');
+          showToast('Current password is required to change the email address or the password');
           setLoading(false);
           return;
         }
         body.currentPassword = currentPassword;
-        body.newPassword = newPassword;
+        if (newPassword) body.newPassword = newPassword;
       }
 
       if (Object.keys(body).length === 0) {
@@ -66,10 +67,16 @@ export default function Profile({ user, onLogin }) {
         return;
       }
 
-      onLogin({ userId: data.userId, name: data.name, email: data.email, role: data.role });
+      onLogin({
+        ...user, userId: data.userId, name: data.name, email: data.email, role: data.role,
+        emailVerified: data.emailVerified,
+      });
       setCurrentPassword('');
       setNewPassword('');
-      showToast('Profile updated successfully!');
+      // A new address starts out unconfirmed; where mail is sent, a link went to it.
+      showToast(body.email && user.emailVerification && user.emailVerification !== 'off'
+        ? 'Profile updated. We mailed a link to the new address to confirm it.'
+        : 'Profile updated successfully!');
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -111,7 +118,7 @@ export default function Profile({ user, onLogin }) {
           <input
             className="input"
             type="password"
-            placeholder="Required to change password"
+            placeholder="Required to change email or password"
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
           />
