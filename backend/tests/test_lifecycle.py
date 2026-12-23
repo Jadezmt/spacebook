@@ -127,17 +127,22 @@ def test_check_in_and_release_at_the_same_instant_never_both_take_effect(quiet, 
 
 def test_cancel_and_check_in_at_the_same_instant_never_both_take_effect(quiet, time):
     api = quiet
+    winners = set()
     for round_number in range(25):
         space = f"room-{round_number}"
         api.add_space(space, space)
         time.set(f"{DAY}T08:00:00")
-        booking = api.booked("alice", "09:00", "09:30", space=space)
+        # A different person each round: whoever wins by checking in still holds 09:00, and
+        # could not book it again in the next room.
+        booking = api.booked(f"user-{round_number}", "09:00", "09:30", space=space)
         time.set(f"{DAY}T09:00:00")
         with ThreadPoolExecutor(2) as pool:
             check = pool.submit(api.check_in, booking["bookingId"])
             cancel = pool.submit(api.cancel, booking["bookingId"])
             statuses = sorted([check.result()[0], cancel.result()[0]])
         assert statuses == [200, 409]
+        winners.add(api.booking(booking["bookingId"])["status"])
+    print(winners)
 
 
 def test_simultaneous_cancels_succeed_once(quiet):
