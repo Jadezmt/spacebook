@@ -1,41 +1,11 @@
-import json
-import os
-import boto3
-
-dynamodb = boto3.resource('dynamodb')
-table = dynamodb.Table(os.environ['TABLE_NAME'])
-
-CORS_HEADERS = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
-    'Content-Type': 'application/json',
-}
+"""DELETE /spaces/{spaceId} — remove a space (its creator or an admin)."""
+from common import auth, aws, config, spaces
+from common.http import api, path_parameter, respond
 
 
+@api
 def handler(event, context):
-    try:
-        space_id = event['pathParameters']['spaceId']
-
-        table.delete_item(
-            Key={'spaceId': space_id},
-            ConditionExpression='attribute_exists(spaceId)',
-        )
-
-        return {
-            'statusCode': 200,
-            'headers': CORS_HEADERS,
-            'body': json.dumps({'message': 'Space deleted', 'spaceId': space_id}),
-        }
-
-    except dynamodb.meta.client.exceptions.ConditionalCheckFailedException:
-        return {
-            'statusCode': 404,
-            'headers': CORS_HEADERS,
-            'body': json.dumps({'error': 'Space not found'}),
-        }
-    except Exception as e:
-        return {
-            'statusCode': 500,
-            'headers': CORS_HEADERS,
-            'body': json.dumps({'error': str(e)}),
-        }
+    space_id = path_parameter(event, "spaceId")
+    spaces.require_manager(space_id, auth.principal(event))
+    aws.ddb().delete_item(TableName=config.spaces_table(), Key={"spaceId": space_id})
+    return respond(200, {"message": "Space deleted", "spaceId": space_id})

@@ -8,7 +8,6 @@ from boto3.dynamodb.conditions import Key as DKey
 
 dynamodb = boto3.resource("dynamodb")
 analytics_table = dynamodb.Table(os.environ["ANALYTICS_TABLE_NAME"])
-users_table = dynamodb.Table(os.environ["USERS_TABLE_NAME"])
 
 CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
@@ -42,20 +41,10 @@ def query_by_type(metric_type, **kwargs):
 
 def handler(event, context):
     try:
-        params = event.get("queryStringParameters") or {}
-        user_id = params.get("userId", "")
+        # Who is asking comes from the API's authorizer, which read the role from the Users table.
+        caller = (event.get("requestContext") or {}).get("authorizer") or {}
 
-        if not user_id:
-            return {
-                "statusCode": 400,
-                "headers": CORS_HEADERS,
-                "body": json.dumps({"error": "userId is required"}),
-            }
-
-        user_resp = users_table.get_item(Key={"userId": user_id})
-        user = user_resp.get("Item")
-
-        if not user or user.get("role") != "admin":
+        if caller.get("role") != "admin":
             return {
                 "statusCode": 403,
                 "headers": CORS_HEADERS,
@@ -82,6 +71,11 @@ def handler(event, context):
             "totalReleased": int(global_data.get("totalReleased", 0)),
             "totalCompleted": int(global_data.get("totalCompleted", 0)),
             "totalReviews": int(global_data.get("totalReviews", 0)),
+            # Waitlist: offers made for freed slots, and how they ended.
+            "totalOffers": int(global_data.get("totalOffers", 0)),
+            "totalOffersAccepted": int(global_data.get("totalOffersAccepted", 0)),
+            "totalOffersExpired": int(global_data.get("totalOffersExpired", 0)),
+            "totalOffersDeclined": int(global_data.get("totalOffersDeclined", 0)),
         }
 
         spaces = []

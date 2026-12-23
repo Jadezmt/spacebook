@@ -1,64 +1,40 @@
-import json
+"""GET /spaces/{spaceId}/upload-url — a short-lived URL to upload the space's photo (its creator or an admin)."""
 import os
-import time
-import boto3
 
+import boto3
 from botocore.config import Config
 
-BUCKET_NAME = os.environ['BUCKET_NAME']
-REGION = os.environ.get('AWS_REGION', 'us-west-2')
-s3_client = boto3.client(
-    's3',
-    region_name=REGION,
-    config=Config(signature_version='s3v4', s3={'addressing_style': 'virtual'}),
-)
+from common import auth, clock, spaces
+from common.http import api, path_parameter, query_parameter, respond
 
-CORS_HEADERS = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
-    'Content-Type': 'application/json',
-}
+BUCKET_NAME = os.environ.get("BUCKET_NAME", "")
+REGION = os.environ.get("AWS_REGION", "us-west-2")
+EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp"}
+
+_s3 = None
 
 
-def handler(event, context):
-    try:
-        space_id = event['pathParameters']['spaceId']
-        params = event.get('queryStringParameters') or {}
-        content_type = params.get('contentType', 'image/jpeg')
-        timestamp = int(time.time())
-
-        # Determine file extension from content type
-        ext_map = {
-            'image/jpeg': 'jpg',
-            'image/png': 'png',
-            'image/gif': 'gif',
-            'image/webp': 'webp',
-        }
-        ext = ext_map.get(content_type, 'jpg')
-        photo_key = f'spaces/{space_id}/{timestamp}.{ext}'
-
-        upload_url = s3_client.generate_presigned_url(
-            'put_object',
-            Params={
-                'Bucket': BUCKET_NAME,
-                'Key': photo_key,
-                'ContentType': content_type,
-            },
-            ExpiresIn=300,
+def s3_client():
+    global _s3
+    if _s3 is None:
+        _s3 = boto3.client(
+            "s3", region_name=REGION,
+            config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
         )
+    return _s3
 
-        return {
-            'statusCode': 200,
-            'headers': CORS_HEADERS,
-            'body': json.dumps({
-                'uploadUrl': upload_url,
-                'photoKey': photo_key,
-            }),
-        }
 
-    except Exception as e:
-        return {
-            'statusCode': 500,
-            'headers': CORS_HEADERS,
-            'body': json.dumps({'error': str(e)}),
-        }
+@api
+def handler(event, context):
+    space_id = path_parameter(event, "spaceId")
+    spaces.require_manager(space_id, auth.principal(event))
+    content_type = query_parameter(event, "contentType") or "image/jpeg"
+    if content_type not in EXTENSIONS:
+        content_type = "image/jpeg"
+    photo_key = f"spaces/{space_id}/{clock.epoch()}.{EXTENSIONS[content_type]}"
+    upload_url = s3_client().generate_presigned_url(
+        "put_object",
+        Params={"Bucket": BUCKET_NAME, "Key": photo_key, "ContentType": content_type},
+        ExpiresIn=300,
+    )
+    return respond(200, {"uploadUrl": upload_url, "photoKey": photo_key})

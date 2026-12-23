@@ -24,17 +24,24 @@ CORS_HEADERS = {
 def handler(event, context):
     try:
         body = json.loads(event.get("body", "{}"))
-        user_id = body.get("userId", "").strip()
+        # The reviewer is whoever is signed in, as established by the API's authorizer.
+        user_id = ((event.get("requestContext") or {}).get("authorizer") or {}).get("userId", "")
+        if not user_id:
+            return {
+                "statusCode": 401,
+                "headers": CORS_HEADERS,
+                "body": json.dumps({"error": "Sign in to continue", "code": "UNAUTHENTICATED"}),
+            }
         space_id = body.get("spaceId", "").strip()
         space_name = body.get("spaceName", "")
         booking_id = body.get("bookingId", "")
 
-        if not user_id or not space_id or not booking_id:
+        if not space_id or not booking_id:
             return {
                 "statusCode": 400,
                 "headers": CORS_HEADERS,
                 "body": json.dumps(
-                    {"error": "userId, spaceId,and bookingId are required"}
+                    {"error": "spaceId and bookingId are required"}
                 ),
             }
 
