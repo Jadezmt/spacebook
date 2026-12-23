@@ -25,6 +25,14 @@ anywhere, and one person could book everything. This document covers those three
 | Check-in | A button, from anywhere. A no-show could keep a room by tapping it. | Where a space turns it on: the six-digit code on the room's display, which changes every 30 seconds. |
 | How much one person can hold | Everything. | Four hours a day, three unfinished bookings, one room at a time, three waitlists a day, 14 days ahead. Enforced inside the booking's transaction. |
 
+A later change closed three gaps that the first version of this work listed under its limits:
+
+| Area | Before | Now |
+|---|---|---|
+| A forgotten password | No way back into the account. | A link by mail that works once, for 30 minutes, and ends every existing sign-in. |
+| Whose address it is | Anyone could register any email address. | An address is confirmed with a mailed link. A deployment can refuse to let an unconfirmed account book. |
+| Which pages may call the API | Any: every answer said `Access-Control-Allow-Origin: *`. | The origins the deployment names. |
+
 ## Design
 
 ### Signing in
@@ -49,18 +57,19 @@ API Gateway calls `user/authorizer.py` before the function behind any protected 
 
 Decisions that follow from how API Gateway works:
 
-* **Protected by default.** The authorizer is the API's default; six routes opt out (register,
-  sign in, and reading spaces, availability and reviews). A test reads the synthesized template
-  and fails if any other route is open.
+* **Protected by default.** The authorizer is the API's default; nine routes opt out (register,
+  sign in, the three that work with a link from a mail, and reading spaces, availability and
+  reviews). A test reads the synthesized template and fails if any other route is open.
 * **The answer is cached for five minutes per token**, so the authorizer and its read of the
   account run once per user per period, not once per request. The price: a revoked token or a
   changed role takes up to five minutes to take effect.
 * **The policy allows the whole API**, not the route that was called. The cached answer is
   reused for the user's next request, whatever route that is; a policy for one route would turn
   the second request into a 403.
-* **API Gateway's own answers get a CORS header.** A rejected token never reaches a function, so
-  without this the browser hides the 401 from the page and the app can not tell that the session
-  ended.
+* **API Gateway's own answers get a CORS header** naming the web app's origin (see
+  [Which pages may call the API](#which-pages-may-call-the-api)). A rejected token never reaches
+  a function, so without this the browser hides the 401 from the page and the app can not tell
+  that the session ended.
 
 Functions read `auth.principal(event)`. If a function is ever reached without the authorizer,
 that call refuses the request rather than falling back to anything the caller sent.
@@ -70,28 +79,126 @@ that call refuses the request rather than falling back to anything the caller se
 Passwords are hashed with scrypt (N=2¹⁴, r=8, p=5, one of the settings OWASP lists) and a
 16-byte salt. The parameters are stored in each hash, so they can be raised later; a hash with
 old parameters, or one of the original SHA-256 hashes, is replaced when its owner next signs in.
-The three functions that hash run with 1 GB of memory, because a function's CPU share follows
-its memory setting.
+The four functions that hash (register, sign in, change a password, set one from a reset link)
+run with 1 GB of memory, because a function's CPU share follows its memory setting.
 
 A sign-in attempt is counted against the account **before** the password is checked, with a
 conditional write. Forty guesses sent at the same instant get five answers between them; the
 rest are refused without being evaluated. A wrong password and an unknown email get the same
 answer after the same hashing work.
 
+### Recovering an account and confirming an address
+
+Two things are done with a link sent by mail: choosing a new password, and confirming that an
+email address belongs to whoever registered it. Both use the same mechanism.
+
+**The link.** `https://<web app>/reset-password#token=<userId>.<secret>` (or `/verify-email`).
+The secret is 32 random bytes. The token sits after the `#`: a browser keeps that part of an
+address to itself, so it is not sent to whatever serves the web app and does not appear in that
+server's access log. The page reads it, takes it out of the address bar, and posts it to the API.
+Because nothing happens until the page's script runs, a mail scanner that only fetches the
+links it finds does not use the link up.
+
+**What is stored.** The account item keeps the SHA-256 of the secret and the epoch second it
+stops working (30 minutes for a reset, 24 hours for a confirmation), never the secret. Reading
+the table gives nobody a usable link. A fast hash is enough here, unlike for passwords: the
+secret has 256 random bits, so there is nothing to guess. An account holds at most one link of
+each kind; asking again replaces it.
+
+**Using it once.** The token is used up by a single conditional write: "the stored hash is this
+token's and it has not run out", and the same write removes it. Of two uses at the same moment
+one finds it gone. A link that is wrong, edited, of the other kind, for another account, used or
+out of date gets one answer, `400 INVALID_LINK`, that does not say which.
+
+**Asking for a reset** (`POST /users/password-reset`) must not tell who has an account:
+
+* there is one answer, `202`, whether the address is unknown, has an account, has used up its
+  mails, or the mail service refused the message;
+* the answer is given no sooner than one second after the request arrived, whatever the function
+  had to do, so its duration does not tell either. (Sign-in hides the same difference by hashing
+  for an account that does not exist; here the difference is a call to the mail service, which
+  can not be imitated, so the function waits instead.)
+
+**How many mails.** Three reset mails and three confirmation mails per account per hour. The
+count is taken first, with a conditional write, and the mail is sent only by a request that got
+a place in the count: forty requests at the same moment send three mails. The mail sent at
+registration and each change of address count as confirmation mails.
+
+**What a reset does**, in the one write that uses the token up: stores the new password (same
+rules and hashing as at registration), raises the token version so every existing sign-in ends,
+clears the wrong-password count, and marks the address confirmed, since the link arrived there.
+
+**A new address.** Changing the email address in the profile needs the current password, makes
+the account unconfirmed, and mails a link to the new address. The same transaction replaces the
+confirmation link and removes any reset link, so nothing mailed to the old address works any
+more. The password is required because a reset link goes to whatever address the account has:
+without it, a borrowed session could be turned into the account for good by changing the address
+and asking for a reset. Accounts made before this change have no confirmation mark and count as
+unconfirmed; they sign in as before and can ask for the mail.
+
+**Whether an unconfirmed account may book** is a deployment setting (`REQUIRE_VERIFIED_EMAIL`):
+on by default where a sender address is configured, off where it is not, because without mail
+nobody could ever confirm. When on, booking and joining a waitlist answer
+`403 EMAIL_NOT_VERIFIED`; reading, cancelling and everything else work.
+
+The booking function reads the mark from the account at the moment of the request. The
+authorizer already loads the account for every token and could pass the mark along for free, but
+its answer is cached for five minutes: someone who has just opened the link in their mail would
+be told for up to five minutes that they had not, which is the one moment this matters. One
+strongly consistent read per booking, and only where the setting is on, buys an answer that is
+true now.
+
+**Sending.** `common/mail.py` hands a plain-text message to Amazon SES, from the address given
+at deployment (`-c mailFrom=...`); no address is in the repository. The four functions that send
+may use `ses:SendEmail` from that address only. Without a sender nothing is sent: the log says
+so with the subject and a shortened recipient, never the text, because the text is the link. The
+mails contain nothing the user typed (no name), so registering with someone else's address can
+not make the system deliver a message of the registrant's choosing.
+
+### Which pages may call the API
+
+The allowed origins are a deployment setting: `-c webOrigin=https://app.example.com`, or several
+separated by commas. The first one is also where the links in mails point. It is applied in four
+places that used to say "any origin":
+
+| Where | With one origin | With several |
+|---|---|---|
+| Answers from the functions (`common/http.py`) | that origin | the request's `Origin` if it is on the list, otherwise the first; `Vary: Origin` |
+| Preflight (`OPTIONS`), answered by API Gateway | that origin | the same rule, from the template CDK generates |
+| API Gateway's own 4XX/5XX answers | that origin | always the first: a gateway response can only carry a fixed value |
+| The photo bucket's CORS rule | that origin | all of them |
+
+An origin that is not on the list is never named and there is no `*`; a browser on any other
+page reads the answer as a refusal. The functions compare the whole origin, not a prefix.
+
+**Without the setting, the allowed origin is `http://localhost:5173`**, the frontend's dev
+server. A deployment that was not told where its web app is has none yet: it is called by
+scripts, which do not look at CORS headers, and by a developer running the frontend locally,
+which keeps working. No other website can call it. Keeping `*` as the default would have left
+the gap open in exactly the deployments nobody configured.
+
+CORS decides which pages a browser lets read an answer. It is not what protects the API: a
+request without a valid token is refused whatever its origin.
+
 ### Who may do what
 
 | | Owner | Admin | Anyone signed in | Not signed in |
 |---|---|---|---|---|
-| Book, join a waitlist | as themselves | as themselves | as themselves | no |
+| Book, join a waitlist | as themselves¹ | as themselves¹ | as themselves¹ | no |
 | Read, cancel, dismiss a booking | yes | yes | no | no |
 | Check in | yes (with the code, if required) | yes, without the code | no | no |
 | Accept a waitlist offer | yes | no | no | no |
 | List bookings | their own | anyone's, or by room | no | no |
-| Read or change an account | their own | read only | no | no |
+| Read an account | their own | yes | no | no |
+| Change an account | their own; a new email or password needs the current password | no | no | no |
+| Ask for the confirmation mail again | yes | no | no | no |
+| Ask for a reset link; use a link from a mail | | | yes | yes |
 | Create a space | | | yes | no |
 | Change or delete a space, its photo, its check-in setting | its creator | yes | no | no |
 | Dashboard | | yes | no | no |
 | Read spaces, availability, reviews | | | yes | yes |
+
+¹ Where the deployment requires a confirmed email address, only with one. Admins are not exempt.
 
 What anyone can see of a room (`/spaces/{id}/availability`) lists taken slots and names nobody.
 
@@ -174,6 +281,18 @@ without it, one person could queue for everything and sit on each freed slot in 
 | A user is made admin, or stops being one | Takes effect within the cache period, without signing in again. |
 | Forty wrong passwords for one account arrive together | Five are evaluated. The account takes no more attempts for 15 minutes. |
 | The same email is registered twelve times at once | One account. |
+| A reset is asked for an address without an account | The same `202` as for one with an account, after the same second. No mail. |
+| Forty reset requests for one account arrive together | Three mails. All forty get the same answer. |
+| A reset link is used | New password; every existing sign-in ends (within the authorizer's cache period); the wrong-password count is cleared; the address counts as confirmed. |
+| The same link is used eight times at the same moment | One request succeeds and its password is the one stored; seven get `INVALID_LINK`. |
+| A link is used again, after its time, edited, or for another account | `400 INVALID_LINK`, one answer for all of them. |
+| A second link is asked for | The first one stops working. |
+| The email address is changed | Needs the current password. The account is unconfirmed again, a link goes to the new address, and links mailed to the old one stop working. |
+| An unconfirmed account books where confirmation is required | `403 EMAIL_NOT_VERIFIED`; nothing is written. It can still read. |
+| The link in the confirmation mail is opened | The account may book at once, with the sign-in it already has. |
+| The stack has no sender address | Accounts are created unconfirmed and may book; reset and confirmation requests are answered as usual and send nothing. |
+| The mail service refuses a message | Registration and reset requests answer as if it had been sent; "send it again" answers `503 MAIL_UNAVAILABLE`. |
+| A page from an origin that is not configured calls the API | The answer names a configured origin, so the browser does not let that page read it. |
 | One user asks for twelve rooms at twelve times, all at once | Three bookings. |
 | One user asks for twelve rooms at the same time, all at once | One booking. |
 | A request that broke a limit also asked for a free slot | Nothing is written: the slot stays free. |
@@ -205,6 +324,31 @@ checked, the signature, header, expiry and token version not checked, the policy
 route, attempts not limited, the email marker's condition dropped, the key not depending on the
 space or the version, and so on). 23 were caught by the first version of the tests; two needed
 an added assertion.
+
+### Recovery, confirmation and origins
+
+29 more tests (135 in total) cover the later change, again through the synthesized route table
+and the authorizer. Mail goes to an in-process mailbox that stands in for SES, and the tests
+read the links from it.
+
+| File | What it shows |
+|---|---|
+| `test_recovery.py` | A reset from the mailed link works, and the old token, the old password and a lock-out stop applying. A link works once, also when used eight times at the same moment; it expires; a wrong, edited, foreign, used or old link gets one answer. Asking for a reset answers identically (status, headers, body, and not before the fixed time) for a known and an unknown address, when the allowance is used up and when the mail is refused, and sends nothing for the unknown one. Forty simultaneous requests send three mails. The table holds hashes and never a token, and no answer shows them. Without a sender nothing is sent and the log shows neither link nor address. Registration mails a link that confirms the address; it can be sent again a limited number of times; a new address needs the password, is unconfirmed, and kills the links mailed to the old one. An account from before signs in unconfirmed. Where confirmation is required an unconfirmed account can not book or join a waitlist but can read, and can book the moment the link is opened. |
+| `test_cors.py` | With one origin every answer names it and nothing else: a normal answer, a refusal by a function, a 401 before any function ran. With several, a function names the asking origin only if it is on the list, and a gateway refusal names only the first. Every route of the stack is called with and without a token from a foreign origin, `*` and `null`: none is ever allowed. The synthesized template has no `*` left in the preflight methods, the gateway responses or the bucket. |
+| `test_auth.py` | The public list now has nine routes, each added with its reason. |
+
+The frontend has 20 more tests (35): reading the token from a link, when the reminder is shown,
+and the four pages rendered the way the app renders them, including that a confirmation link is
+posted once although React runs effects twice in development, and that the token is taken out of
+the address bar.
+
+40 deliberate faults were tried against these tests, one at a time (38 in the backend, two in
+the frontend). 37 failed a test as they should. One passed because the assertion compared the
+answer with the list it was meant to check, and was rewritten until the fault failed it. Two
+passed for a good reason: a wrong reset link is refused twice, by a cheap comparison before the
+password is hashed and by the conditional write, so a fault in only one of the two does not
+show. A fault in both does, and so does a write without its condition as soon as one link is
+used twice at the same moment.
 
 ## Results
 
@@ -308,16 +452,74 @@ connection itself fails, after one run ended on a failed TLS handshake.
   can copy it. Replacing the key is the remedy.
 * **Locking an account after five wrong passwords lets a stranger lock someone out** for 15
   minutes by guessing on purpose. The alternative was unlimited guessing.
-* **No email verification and no password reset.** Anyone can register any address.
 * **One shared signing key.** The authorizer could sign tokens as well as verify them. A key
   pair would remove that, at the price of a KMS key or a packaged cryptography library; Python's
   standard library has no asymmetric signatures.
 * **The token is kept in the browser's local storage**, where a script injected into the page
-  could read it.
+  could read it. That was left as it is, deliberately. The alternative is a cookie the page's
+  scripts can not read (`HttpOnly`), and a browser only sends such a cookie reliably to the site
+  the page itself came from. This stack does not serve the web app at all: it creates the API
+  (`<id>.execute-api.<region>.amazonaws.com`) and the frontend is built separately and put
+  wherever its operator hosts it (an S3 website, going by the README), so the two are different
+  sites and the cookie would be a
+  third-party one, which Safari and Firefox block or isolate by default. The production path is to
+  put both behind one CloudFront distribution (the app at `/`, the API at `/api/*`), switch the
+  authorizer from the `Authorization` header to a request authorizer that reads the cookie, and
+  add protection against cross-site request forgery, because unlike a header a cookie is sent
+  by the browser on its own. That is a change of hosting, not of a storage call, and was not
+  attempted here. What limits the damage meanwhile: the token lasts eight hours, a password
+  change or reset ends it, and it can no longer be turned into the account for good, because
+  changing the address or the password needs the current password.
 * **Tokens last eight hours and are not refreshed**, and revocation takes up to the authorizer's
-  cache period.
-* **Throttling is global, not per client.** Sign-in and registration are limited to 20 requests
-  a second in total; there is no per-address limit.
+  cache period. That includes a password reset: a stolen session survives it by up to five
+  minutes.
+* **Throttling is global, not per client.** Sign-in, registration, setting a password from a
+  link and confirming an address are each limited to 20 requests a second in total, asking for a
+  reset link to 5; there is no per-address limit, so one client can use up everyone's allowance.
+
+On recovery, confirmation and origins:
+
+* **None of it has been run on AWS.** The earlier work was deployed and measured; this was not.
+  Amazon SES was never called: the tests use a stand-in. The IAM statement that lets four
+  functions send from one address, the preflight answers and the gateway responses with a
+  configured origin were read in the synthesized template, not observed against API Gateway or
+  from a browser. The new pages were tested as rendered components and the local server over
+  HTTP; they were not clicked through in a browser.
+* **A new SES account is in the sandbox**: it delivers only to addresses that were verified in
+  SES by hand, 200 a day. Until production access is granted, the confirmation mail of an
+  ordinary user is refused (the account is created, unconfirmed, and the log says so), and
+  where confirmation is required that user can not book.
+* **Deliverability is not handled.** The stack sets up no SPF, DKIM or DMARC for the sender's
+  domain and does not listen for bounces or complaints. A mistyped address never confirms, and
+  nobody is told why.
+* **Mail is sent while the request waits**, without a queue and without a retry. A slow mail
+  service slows registration; a refused message is lost and the user has to ask again.
+* **The one-second floor hides the timing only while the work stays under it.** A mail service
+  that takes longer than that for one request shows through. The difference was not measured on
+  AWS. `bench/live_check.py` (`recovery`) reports both durations.
+* **Registration still tells whether an address has an account** (`409 EMAIL_TAKEN`). The reset
+  request does not add a second way to find out; it does not remove the first.
+* **The system can be made to mail a stranger**: one confirmation mail per registration, three
+  reset mails an hour per account. The text is fixed, and the count is bounded by the throttles
+  above, not by a CAPTCHA.
+* **Someone can still register another person's address.** The account stays unconfirmed, and
+  its real owner can take it over with a reset, but can not simply register.
+* **The links open pages of the web app** (`/reset-password`, `/verify-email`). Whatever hosts
+  the app must serve it for those paths, as it already must for `/display/<id>`; a plain S3
+  website answers them with 404 unless `index.html` is also its error document.
+* **Only the newest link works.** Of three mails requested in a row, two carry dead links.
+* **The old address is not told** when an account moves to a new one.
+* **With several origins, API Gateway's own refusals name only the first.** A page served from
+  the second origin can not read a 401 or a throttling answer; it sees a failed request and does
+  not know that its session ended.
+* **The confirmation requirement is checked when booking and joining a waitlist, nowhere else.**
+  An account that changes its address keeps its bookings and may still accept a waitlist offer.
+  Admins are not exempt, and accounts that existed before have to confirm once.
+* **In an account that can not create IAM roles** (`labRoleArn`) the stack can not grant the
+  permission to send mail; the shared role must already have it.
+* **`bench/live_check.py` registers about seventy accounts with addresses that do not exist.**
+  Against a deployment with a sender each would be sent a mail that bounces, and where
+  confirmation is required most of its checks would be refused. Run it without `mailFrom`.
 * **Admins are made by editing the Users table**, as before.
 * **The limits are constants** (environment variables), the same for every space and every
   non-admin user.
@@ -335,5 +537,27 @@ The frontend's API address comes from `VITE_API_URL`; for the local server:
 VITE_API_URL=http://localhost:3000 npm run dev
 ```
 
-On AWS nothing changes in how the stack is deployed. It creates two secrets and one more table.
-An existing deployment's accounts keep working: their passwords are re-hashed as they sign in.
+The local server prints every mail it would send, so a reset or confirmation link can be copied
+from its terminal. It allows pages from `http://localhost:5173`; start it with
+`WEB_ORIGINS=http://localhost:5174` if the frontend runs elsewhere, and with
+`REQUIRE_VERIFIED_EMAIL=true` to try the booking requirement (the demo accounts are confirmed).
+
+On AWS the stack is deployed as before. It creates two secrets and one more table. An existing
+deployment's accounts keep working: their passwords are re-hashed as they sign in, and they
+count as unconfirmed until they open a confirmation link. Three settings are given at deployment:
+
+```
+# webOrigin             where the web app is served; several: comma-separated
+# mailFrom              the sender, an address verified in Amazon SES (or one of a verified domain)
+# requireVerifiedEmail  optional; default: true with mailFrom, false without
+npx cdk deploy -c webOrigin=https://app.example.com -c mailFrom=no-reply@example.com
+```
+
+Without `webOrigin` only `http://localhost:5173` may call the API from a browser, and links in
+mails point there. Without `mailFrom` no mail is sent and nothing depends on a confirmed
+address. The stack refuses to synthesize `requireVerifiedEmail=true` without `mailFrom`.
+
+With `mailFrom`, booking requires a confirmed address unless told otherwise, and confirming
+depends on mail arriving. For a first deployment add `-c requireVerifiedEmail=false`, register,
+and see the confirmation mail arrive before leaving the requirement on: with SES still in its
+sandbox, or a role that may not send, nobody new could book.
