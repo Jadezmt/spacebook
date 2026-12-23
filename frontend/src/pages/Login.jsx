@@ -102,9 +102,10 @@ export default function Login({ user, onLogin }) {
           <input
             className="input"
             type="password"
-            placeholder="Password"
+            placeholder={isRegister ? 'Password (at least 8 characters)' : 'Password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            minLength={isRegister ? 8 : undefined}
             required
           />
           <button

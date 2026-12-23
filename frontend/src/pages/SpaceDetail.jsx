@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { API_URL } from '../config';
+import { apiFetch } from '../api';
 import { timeSlots } from '../data/mockData';
 import StarRating from '../components/StarRating';
 
@@ -13,6 +13,24 @@ const toISO = (date, timeStr) => {
   if (meridiem === 'AM' && hours === 12) hours = 0;
   return `${date}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:00`;
 };
+
+const SLOT_MINUTES = 30;
+const pad = (n) => String(n).padStart(2, '0');
+
+// End of the slot that starts at timeStr, computed on the clock so the last slot of the day works too.
+const slotEnd = (date, timeStr) => {
+  const [h, m] = toISO(date, timeStr).split('T')[1].split(':').map(Number);
+  const total = h * 60 + m + SLOT_MINUTES;
+  return `${date}T${pad(Math.floor(total / 60))}:${pad(total % 60)}:00`;
+};
+
+// "13:30" -> "01:30 PM", the label used by the slot buttons
+const toLabel = (hhmm) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return `${pad(h % 12 || 12)}:${pad(m)} ${h >= 12 ? 'PM' : 'AM'}`;
+};
+
+const endLabel = (date, timeStr) => toLabel(slotEnd(date, timeStr).split('T')[1].slice(0, 5));
 
 const isPast = (date, timeStr) => {
   const slotTime = new Date(toISO(date, timeStr));
@@ -33,6 +51,13 @@ export default function SpaceDetail({ user }) {
   const [toast, setToast] = useState('');
   const [reviews, setReviews] = useState([])
   const [bookedSlots, setBookedSlots] = useState([])
+  const [heldSlots, setHeldSlots] = useState([])
+  // One key per booking attempt: if the request is retried, the server returns the first result.
+  const [attemptKey, setAttemptKey] = useState('')
+  // What the signed-in user already holds on the selected day, next to what one person may hold.
+  const [limits, setLimits] = useState(null)
+  // The owner's view of the check-in code setting, including the link for the room's display.
+  const [displaySetup, setDisplaySetup] = useState(null)
 
   // Edit form state
   const [editForm, setEditForm] = useState(null);
@@ -42,7 +67,7 @@ export default function SpaceDetail({ user }) {
 
   const fetchSpace = async () => {
     try {
-      const res = await fetch(`${API_URL}/spaces/${id}`);
+      const res = await apiFetch(`/spaces/${id}`);
       if (res.ok) {
         const data = await res.json();
         setSpace(data);
@@ -55,28 +80,52 @@ export default function SpaceDetail({ user }) {
   };
 
   const fetchReviews = async () => {
-    const res = await fetch(`${API_URL}/reviews?spaceId=${id}`);
+    const res = await apiFetch(`/reviews?spaceId=${id}`);
     const data = await res.json();
     setReviews(data.reviews || []);
   }
 
   const fetchBookedSlots = async (date) => {
-    const res = await fetch(`${API_URL}/bookings?spaceId=${id}&date=${date}`);
+    const res = await apiFetch(`/spaces/${id}/availability?date=${date}`);
     const data = await res.json();
-    const slots = (data.bookings || []).map(b => {
-      const timePart = b.startTime.split('T')[1] || '';
-      const [h, m] = timePart.split(':').map(Number);
-      const meridiem = h >= 12 ? 'PM' : 'AM';
-      const displayHours = h % 12 || 12;
-      return `${String(displayHours).padStart(2, '0')}:${String(m).padStart(2, '0')} ${meridiem}`;
-    });
-    setBookedSlots(slots);
+    setBookedSlots((data.booked || []).map(toLabel));
+    // Just freed and being offered to the waitlist; bookable in a moment if nobody takes it.
+    setHeldSlots((data.held || []).map(toLabel));
   }
 
   useEffect(() => {
     fetchSpace();
     fetchReviews();
   }, [id]);
+
+  const fetchLimits = async (date) => {
+    if (!user || !date) return setLimits(null);
+    const res = await apiFetch(`/limits?date=${date}`);
+    setLimits(res.ok ? await res.json() : null);
+  };
+
+  useEffect(() => {
+    fetchLimits(selectedDate);
+  }, [selectedDate, user?.userId]);
+
+  // Turn the check-in code on or off, or replace its key. The answer carries the display's key.
+  const setPresence = async (required, rotate = false) => {
+    const res = await apiFetch(`/spaces/${id}/presence`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ required, rotate }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setToast(data.error || 'Could not change the setting');
+      setTimeout(() => setToast(''), 3000);
+      return;
+    }
+    setDisplaySetup(data.required ? data : null);
+    fetchSpace();
+  };
+
+  const displayLink = displaySetup ? `${window.location.origin}/display/${id}#${displaySetup.displayKey}` : '';
 
   // Refetch booked slots when page regains focus or every 30s
   useEffect(() => {
@@ -132,24 +181,49 @@ export default function SpaceDetail({ user }) {
   const amenities = space.amenities || [];
 
 
+  const selectedIsTaken = bookedSlots.includes(selectedTime) || heldSlots.includes(selectedTime);
+
   const handleBook = () => {
     if (!selectedDate || !selectedTime) return;
+    setAttemptKey(crypto.randomUUID());
     setShowModal(true);
+  };
+
+  const joinWaitlist = async () => {
+    const res = await apiFetch(`/waitlist`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        spaceId: id,
+        startTime: toISO(selectedDate, selectedTime),
+        endTime: slotEnd(selectedDate, selectedTime),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to join the waitlist');
+    return data.entry;
   };
 
   const confirmBooking = async () => {
     setShowModal(false);
     try {
+      if (selectedIsTaken) {
+        const entry = await joinWaitlist();
+        setToast(entry.status === 'offered'
+          ? `The slot just opened up. Confirm it under My Bookings within 10 minutes.`
+          : `You are on the waitlist for ${selectedDate} at ${selectedTime}. If it frees up, it is offered to you under My Bookings.`);
+        setSelectedTime('');
+        fetchBookedSlots(selectedDate);
+        setTimeout(() => setToast(''), 6000);
+        return;
+      }
       const startTime = toISO(selectedDate, selectedTime);
-      const endTime = toISO(selectedDate,
-        timeSlots[timeSlots.indexOf(selectedTime) + 1] || selectedTime
-      );
+      const endTime = slotEnd(selectedDate, selectedTime);
 
-      const res = await fetch(`${API_URL}/bookings`, {
+      const res = await apiFetch(`/bookings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptKey },
         body: JSON.stringify({
-          userId: user?.userId,
           spaceId: id,
           spaceName: space.name,
           spaceType: space.type || '',
@@ -159,8 +233,14 @@ export default function SpaceDetail({ user }) {
         }),
       });
       const data = await res.json();
+      if (res.status === 409 && data.code === 'SLOT_TAKEN') {
+        // Someone else got there first: show it as taken, so it can be queued for instead.
+        await fetchBookedSlots(selectedDate);
+        throw new Error('That slot was just taken. You can join the waitlist for it.');
+      }
       if (!res.ok) throw new Error(data.error || 'Failed to book');
       setToast(`Booked for ${selectedDate} at ${selectedTime}. Please check in within 5 minutes of start time or your booking will be released.`);
+      setLimits(null);
       setSelectedDate('');
       setSelectedTime('');
     } catch (err) {
@@ -207,7 +287,7 @@ export default function SpaceDetail({ user }) {
 
     try {
       // 1. Update space fields
-      const res = await fetch(`${API_URL}/spaces/${id}`, {
+      const res = await apiFetch(`/spaces/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -223,8 +303,7 @@ export default function SpaceDetail({ user }) {
       // 2. If new image, upload to S3 and update photoUrl
       if (editImage) {
         const contentType = editImage.type || 'image/jpeg';
-        const uploadRes = await fetch(
-          `${API_URL}/spaces/${id}/upload-url?contentType=${encodeURIComponent(contentType)}`
+        const uploadRes = await apiFetch(`/spaces/${id}/upload-url?contentType=${encodeURIComponent(contentType)}`
         );
         const uploadData = await uploadRes.json();
         if (!uploadRes.ok) throw new Error('Failed to get upload URL');
@@ -236,7 +315,7 @@ export default function SpaceDetail({ user }) {
         });
         if (!s3Res.ok) throw new Error(`S3 upload failed: ${s3Res.status}`);
 
-        await fetch(`${API_URL}/spaces/${id}`, {
+        await apiFetch(`/spaces/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ photoUrl: uploadData.photoKey }),
@@ -279,7 +358,7 @@ export default function SpaceDetail({ user }) {
               onClick={async () => {
                 if (!window.confirm(`Delete "${space.name}"?`)) return;
                 try {
-                  await fetch(`${API_URL}/spaces/${id}`, { method: 'DELETE' });
+                  await apiFetch(`/spaces/${id}`, { method: 'DELETE' });
                   navigate('/spaces');
                 } catch (err) {
                   console.error(err);
@@ -355,14 +434,19 @@ export default function SpaceDetail({ user }) {
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                   <span style={{ width: 10, height: 10, borderRadius: 3, background: '#e8e0d8', display: 'inline-block' }} />
-                  Unavailable
+                  Past
+                </span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <span style={{ width: 10, height: 10, borderRadius: 3, background: '#f3ece4', border: '1px dashed #b0a090', display: 'inline-block' }} />
+                  Taken (join waitlist)
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
                 {timeSlots.map((t) => {
-                  const isBooked = bookedSlots.includes(t);
+                  const isBooked = bookedSlots.includes(t) || heldSlots.includes(t);
                   const isPastSlot = selectedDate ? isPast(selectedDate, t) : false;
-                  const isDisabled = isBooked || isPastSlot;
+                  // A taken slot stays selectable: selecting it offers the waitlist.
+                  const isDisabled = isPastSlot || (isBooked && !user);
                   const isSelected = selectedTime === t;
                   return (
                     <button
@@ -377,8 +461,11 @@ export default function SpaceDetail({ user }) {
                           ? '#e8e0d8'
                           : isSelected
                             ? 'linear-gradient(135deg, #d4713b, #e8a065)'
-                            : 'rgba(212, 113, 59, 0.08)',
-                        color: isDisabled ? '#b0a090' : isSelected ? 'white' : '#d4713b',
+                            : isBooked
+                              ? '#f3ece4'
+                              : 'rgba(212, 113, 59, 0.08)',
+                        color: isDisabled ? '#b0a090' : isSelected ? 'white' : isBooked ? '#7a6a5a' : '#d4713b',
+                        border: isBooked && !isDisabled && !isSelected ? '1px dashed #b0a090' : undefined,
                         cursor: isDisabled ? 'not-allowed' : 'pointer',
                         textDecoration: isDisabled ? 'line-through' : 'none',
                         borderRadius: 10,
@@ -390,6 +477,18 @@ export default function SpaceDetail({ user }) {
                 })}
               </div>
             </>
+          )}
+
+          {limits && limits.limited && (
+            <p style={{ fontSize: 11, color: '#7a6a5a', marginBottom: 8 }}>
+              You have booked {limits.slotsUsed / 2} of {limits.slotsPerDay / 2} hours for this day,
+              and hold {limits.activeBookings} of {limits.maxActiveBookings} bookings.
+            </p>
+          )}
+          {space.presence?.required && (
+            <p style={{ fontSize: 11, color: '#7a6a5a', marginBottom: 8 }}>
+              Check-in here needs the code shown on the screen by the door.
+            </p>
           )}
 
           <button
@@ -404,23 +503,83 @@ export default function SpaceDetail({ user }) {
             }}
           >
             {selectedDate && selectedTime
-              ? `Book for ${selectedDate} at ${selectedTime}`
+              ? selectedIsTaken
+                ? `Join waitlist for ${selectedDate} at ${selectedTime}`
+                : `Book for ${selectedDate} at ${selectedTime}`
               : 'Select date & time to book'}
           </button>
         </div>
       </div>
+
+      {isOwner && (
+        <div className="card" style={{ cursor: 'default', padding: '14px 20px', marginTop: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <h4 style={{ fontWeight: 700, fontSize: 14, marginBottom: 2 }}>Check-in code</h4>
+              <p style={{ fontSize: 12, color: '#7a6a5a' }}>
+                {space.presence?.required
+                  ? 'On: people check in with the code on the screen by the door.'
+                  : 'Off: people check in with one tap, from anywhere.'}
+              </p>
+            </div>
+            {space.presence?.required ? (
+              <>
+                <button className="btn btn-secondary" style={{ fontSize: 12 }} onClick={() => setPresence(true)}>
+                  Set up display
+                </button>
+                <button className="btn btn-secondary" style={{ fontSize: 12 }}
+                  onClick={() => window.confirm('Replace the key? The current display stops working until it is set up again.') && setPresence(true, true)}>
+                  Replace key
+                </button>
+                <button className="btn btn-danger" style={{ fontSize: 12 }} onClick={() => setPresence(false)}>
+                  Turn off
+                </button>
+              </>
+            ) : (
+              <button className="btn btn-primary" style={{ fontSize: 12 }} onClick={() => setPresence(true)}>
+                Require code
+              </button>
+            )}
+          </div>
+          {displaySetup && (
+            <div style={{ marginTop: 12, fontSize: 12, color: '#5a4a3a' }}>
+              <p style={{ marginBottom: 6 }}>
+                Open this link once on the screen by the door. It contains the key the codes are made from:
+                anyone who has it can check in from anywhere, so do not share it.
+              </p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input className="input" readOnly value={displayLink} onFocus={(e) => e.target.select()}
+                  style={{ flex: 1, fontSize: 11, fontFamily: 'monospace' }} />
+                <button className="btn btn-secondary" style={{ fontSize: 12 }}
+                  onClick={() => navigator.clipboard.writeText(displayLink)}>
+                  Copy
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Booking confirmation modal */}
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
           <div className="modal" style={{ padding: 24 }} onClick={(e) => e.stopPropagation()}>
             <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 40, marginBottom: 8 }}>🎉</div>
-              <h3 style={{ fontWeight: 800, fontSize: 18, marginBottom: 6 }}>Confirm Booking</h3>
+              <div style={{ fontSize: 40, marginBottom: 8 }}>{selectedIsTaken ? '⏳' : '🎉'}</div>
+              <h3 style={{ fontWeight: 800, fontSize: 18, marginBottom: 6 }}>
+                {selectedIsTaken ? 'Join Waitlist' : 'Confirm Booking'}
+              </h3>
               <p style={{ color: '#7a6a5a', fontSize: 13, marginBottom: 16 }}>
                 <strong>{space.name}</strong><br />
                 {selectedDate}<br />
-                {selectedTime} ~ {timeSlots[timeSlots.indexOf(selectedTime) + 1] || selectedTime}
+                {selectedTime} ~ {endLabel(selectedDate, selectedTime)}
+                {selectedIsTaken && (
+                  <>
+                    <br /><br />
+                    This time is taken. If it is cancelled or the person does not show up, it is
+                    offered to the waitlist in order, and you get 10 minutes to confirm.
+                  </>
+                )}
               </p>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
                 <button className="btn btn-secondary" style={{ fontSize: 13 }} onClick={() => setShowModal(false)}>Cancel</button>

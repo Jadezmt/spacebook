@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Home from './pages/Home';
 import Spaces from './pages/Spaces';
@@ -8,19 +8,32 @@ import Bookings from './pages/Bookings';
 import Login from './pages/Login';
 import Profile from './pages/Profile';
 import Analytics from './pages/Analytics';
-import { API_URL } from './config';
+import Display from './pages/Display';
+import { apiFetch, SIGNED_OUT } from './api';
 import './App.css';
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [notificationCount, setNotificationCount] = useState(0);
+  const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const stored = localStorage.getItem('user');
-    if (stored) {
+    if (stored && localStorage.getItem('token')) {
       setUser(JSON.parse(stored));
     }
   }, []);
+
+  // The server stopped accepting our token (it expired, or the password was changed).
+  useEffect(() => {
+    const signedOut = () => {
+      setUser(null);
+      navigate('/login');
+    };
+    window.addEventListener(SIGNED_OUT, signedOut);
+    return () => window.removeEventListener(SIGNED_OUT, signedOut);
+  }, [navigate]);
 
   const [now, setNow] = useState(() => new Date());
   
@@ -40,7 +53,8 @@ export default function App() {
     }
     const check = async () => {
       try {
-        const res = await fetch(`${API_URL}/bookings?userId=${user.userId}`);
+        const res = await apiFetch('/bookings');
+        if (!res.ok) return;
         const data = await res.json();
         setBookings(data.bookings || []);
       } catch (e) {
@@ -59,6 +73,12 @@ export default function App() {
 
     bookings.forEach((b) => {
       if ((b.status === 'released' || b.status === 'completed') && !b.notificationRead) {
+        sysCount++;
+        return;
+      }
+
+      // A waitlist offer waiting to be confirmed
+      if (b.status === 'offered' && new Date(b.offerExpiresAt) > now) {
         sysCount++;
         return;
       }
@@ -93,6 +113,15 @@ export default function App() {
     localStorage.removeItem('user');
     localStorage.removeItem('token');
   };
+
+  // The screen by a room's door shows nothing but its check-in code.
+  if (location.pathname.startsWith('/display/')) {
+    return (
+      <Routes>
+        <Route path="/display/:id" element={<Display />} />
+      </Routes>
+    );
+  }
 
   return (
     <>

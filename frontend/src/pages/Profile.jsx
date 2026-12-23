@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { API_URL } from '../config';
+import { apiFetch, endSession } from '../api';
 
 export default function Profile({ user, onLogin }) {
   const navigate = useNavigate();
@@ -51,18 +51,20 @@ export default function Profile({ user, onLogin }) {
         return;
       }
 
-      const token = localStorage.getItem('token');
-      const res = await fetch(`${API_URL}/users/${user.userId}`, {
+      const res = await apiFetch(`/users/${user.userId}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Update failed');
+      if (data.signedOut) {
+        // A new password signs every device out, this one included.
+        showToast('Password changed. Please sign in again.');
+        setTimeout(endSession, 1500);
+        return;
+      }
 
       onLogin({ userId: data.userId, name: data.name, email: data.email, role: data.role });
       setCurrentPassword('');

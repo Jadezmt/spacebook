@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import SpaceCard from '../components/SpaceCard';
-import { API_URL } from '../config';
+import { apiFetch } from '../api';
 
 const types = ['All', 'Study Room', 'Meeting Room', 'Gym Slot'];
 const amenityOptions = ['Wi-Fi', 'Whiteboard', 'Projector', 'Power Outlets', 'Video Conferencing', 'Sound System', 'AC', 'Standing Desks', 'Dual Monitors', 'Mirrors', 'Yoga Mats', 'Free Weights', 'Treadmills', 'Lockers', 'Towels', 'Catering Available', 'Outdoor Seating'];
@@ -27,7 +27,7 @@ export default function Spaces({ user }) {
 
   const fetchSpaces = async () => {
     try {
-      const res = await fetch(`${API_URL}/spaces`);
+      const res = await apiFetch(`/spaces`);
       const data = await res.json();
       setSpaces(data.spaces || []);
     } catch (err) {
@@ -50,7 +50,7 @@ export default function Spaces({ user }) {
   const handleDelete = async (spaceId, spaceName) => {
     if (!window.confirm(`Delete "${spaceName}"?`)) return;
     try {
-      const res = await fetch(`${API_URL}/spaces/${spaceId}`, { method: 'DELETE' });
+      const res = await apiFetch(`/spaces/${spaceId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete space');
       setToast(`"${spaceName}" deleted.`);
       fetchSpaces();
@@ -84,7 +84,7 @@ export default function Spaces({ user }) {
 
     try {
       // 1. Create the space
-      const res = await fetch(`${API_URL}/spaces`, {
+      const res = await apiFetch(`/spaces`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -94,7 +94,6 @@ export default function Spaces({ user }) {
           description: form.description,
           photoUrl: '',
           amenities: form.amenities,
-          createdBy: user?.userId || '',
         }),
       });
       const data = await res.json();
@@ -103,8 +102,7 @@ export default function Spaces({ user }) {
       // 2. If image selected, upload to S3
       if (imageFile) {
         const contentType = imageFile.type || 'image/jpeg';
-        const uploadRes = await fetch(
-          `${API_URL}/spaces/${data.spaceId}/upload-url?contentType=${encodeURIComponent(contentType)}`
+        const uploadRes = await apiFetch(`/spaces/${data.spaceId}/upload-url?contentType=${encodeURIComponent(contentType)}`
         );
         const uploadData = await uploadRes.json();
         if (!uploadRes.ok) throw new Error('Failed to get upload URL');
@@ -117,7 +115,7 @@ export default function Spaces({ user }) {
         if (!s3Res.ok) throw new Error(`S3 upload failed: ${s3Res.status}`);
 
         // 3. Update space with the S3 photo key
-        await fetch(`${API_URL}/spaces/${data.spaceId}`, {
+        await apiFetch(`/spaces/${data.spaceId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ photoUrl: uploadData.photoKey }),

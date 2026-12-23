@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { API_URL } from '../config';
+import { apiFetch } from '../api';
 
 export default function Bookings({ onDismiss, onNotificationsUpdate }) {
   const [bookings, setBookings] = useState([]);
@@ -12,12 +12,16 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
   const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' });
   const [reviewedBookingIds, setReviewedBookingIds] = useState(new Set());
   const [now, setNow] = useState(() => new Date());
+  const [waitlist, setWaitlist] = useState([]);
+  // Set while the user is typing the code from a room's display: { bookingId, spaceName, error }
+  const [codePrompt, setCodePrompt] = useState(null);
+  const [code, setCode] = useState('');
 
   const user = JSON.parse(localStorage.getItem('user') || '{}');
 
   const fetchBookings = async () => {
     try {
-      const res = await fetch(`${API_URL}/bookings?userId=${user.userId}`);
+      const res = await apiFetch('/bookings');
       const data = await res.json();
       const items = data.bookings || [];
       setBookings(items);
@@ -65,9 +69,19 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
     }
   };
 
+  const fetchWaitlist = async () => {
+    try {
+      const res = await apiFetch('/waitlist');
+      const data = await res.json();
+      setWaitlist(data.entries || []);
+    } catch (err) {
+      console.error('Failed to fetch waitlist:', err);
+    }
+  };
+
   const fetchReviewedBookings = async () => {
     try {
-      const res = await fetch(`${API_URL}/reviews?userId=${user.userId}`);
+      const res = await apiFetch(`/reviews?userId=${user.userId}`);
       const data = await res.json();
       const ids = new Set((data.reviews || []).map(r => r.bookingId));
       setReviewedBookingIds(ids);
@@ -79,15 +93,68 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
   useEffect(() => {
     fetchBookings();
     fetchReviewedBookings();
+    fetchWaitlist();
     const interval = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(interval);
+    // An offer can arrive at any moment while this page is open.
+    const refresh = setInterval(() => { fetchBookings(); fetchWaitlist(); }, 15000);
+    return () => { clearInterval(interval); clearInterval(refresh); };
   }, []);
 
-
-  const handleCheckIn = async (bookingId, spaceName) => {
+  const handleConfirmOffer = async (bookingId, spaceName) => {
     try {
-      const res = await fetch(`${API_URL}/bookings/${bookingId}/checkin`, { method: 'PUT' });
+      const res = await apiFetch(`/bookings/${bookingId}/confirm`, { method: 'PUT' });
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to confirm');
+      setToast(`"${spaceName}" is yours. Remember to check in.`);
+    } catch (err) {
+      setToast(err.message);
+    }
+    fetchBookings();
+    fetchWaitlist();
+    setTimeout(() => setToast(''), 3000);
+  };
+
+  const handleLeaveWaitlist = async (waitlistId) => {
+    try {
+      const res = await apiFetch(`/waitlist/${waitlistId}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to leave the waitlist');
+      setToast('Removed from the waitlist.');
+    } catch (err) {
+      setToast(err.message);
+    }
+    fetchWaitlist();
+    setTimeout(() => setToast(''), 3000);
+  };
+
+  const timeLeft = (isoString) => {
+    const seconds = Math.max(0, Math.floor((new Date(isoString) - now) / 1000));
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  };
+
+
+  const handleCheckIn = async (bookingId, spaceName, typedCode = '') => {
+    try {
+      const res = await apiFetch(`/bookings/${bookingId}/checkin`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(typedCode ? { code: typedCode } : {}),
+      });
+      const data = await res.json();
+      if (data.code === 'CODE_REQUIRED') {
+        // This room asks for proof of presence: the code on the screen by its door.
+        setCode('');
+        setCodePrompt({ bookingId, spaceName, error: '' });
+        return;
+      }
+      if (data.code === 'WRONG_CODE') {
+        setCode('');
+        setCodePrompt({
+          bookingId, spaceName,
+          error: `That is not the code on the display. ${data.attemptsLeft} ${data.attemptsLeft === 1 ? 'try' : 'tries'} left.`,
+        });
+        return;
+      }
+      setCodePrompt(null);
       if (!res.ok) throw new Error(data.error);
       setToast(`"${spaceName}" checked in successfully!`);
       fetchBookings();
@@ -105,10 +172,11 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
 
   const handleCancel = async (bookingId, spaceName) => {
     try {
-      const res = await fetch(`${API_URL}/bookings/${bookingId}/cancel`, { method: 'PUT' });
+      const res = await apiFetch(`/bookings/${bookingId}/cancel`, { method: 'PUT' });
       if (!res.ok) throw new Error('Failed to cancel bookings');
       setToast(`"${spaceName}" cancelled.`);
       fetchBookings();
+      fetchWaitlist();
     } catch (err) {
       setToast(err.message);
     }
@@ -117,11 +185,10 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
 
   const handleSubmitReview = async () => {
     try {
-      const res = await fetch(`${API_URL}/reviews`, {
+      const res = await apiFetch(`/reviews`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: user?.userId,
           spaceId: reviewTarget.spaceId,
           spaceName: reviewTarget.spaceName,
           bookingId: reviewTarget.bookingId,
@@ -150,7 +217,7 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
 
     // Persist to backend
     try {
-      await fetch(`${API_URL}/bookings/${bookingId}/dismiss`, { method: 'PUT' });
+      await apiFetch(`/bookings/${bookingId}/dismiss`, { method: 'PUT' });
     } catch (err) {
       console.error('Failed to dismiss notification:', err);
     }
@@ -186,6 +253,9 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
   const active = [];
   const past = [];
   const checkinReminders = [];
+  // Waitlist offers still open, and the entries still waiting for one.
+  const offers = bookings.filter((b) => b.status === 'offered' && new Date(b.offerExpiresAt) > now);
+  const waiting = waitlist.filter((w) => w.status === 'waiting');
 
   bookings.forEach((b) => {
     // Determine dynamic status for un-checked-in, confirmed bookings past 5 minutes
@@ -210,16 +280,17 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
       notifications.push(computedBooking);
     }
 
-    if (currentStatus === 'confirmed') {
+    if (currentStatus === 'confirmed' || currentStatus === 'checked_in') {
       active.push(computedBooking);
       
       const startTime = new Date(b.startTime);
       const tenMinsFromNow = new Date(now.getTime() + 10 * 60000);
       // It is confirmed and still not expired. Show it if we are within 10 minutes prior to start time.
-      if (startTime <= tenMinsFromNow && !b.checkedIn) {
+      if (currentStatus === 'confirmed' && startTime <= tenMinsFromNow && !b.checkedIn) {
         checkinReminders.push(computedBooking);
       }
-    } else if (currentStatus === 'cancelled' || currentStatus === 'released' || currentStatus === 'completed') {
+    } else if (currentStatus === 'cancelled' || currentStatus === 'released' || currentStatus === 'completed'
+      || currentStatus === 'offer_expired' || (currentStatus === 'offered' && !offers.includes(b))) {
       past.push(computedBooking);
     }
   });
@@ -229,7 +300,7 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
       <h1 className="section-title">My Bookings</h1>
       <p className="section-subtitle"><span>Manage your upcoming reservations</span></p>
 
-      {active.length === 0 && past.length === 0 && notifications.length === 0 && (
+      {active.length === 0 && past.length === 0 && notifications.length === 0 && offers.length === 0 && waiting.length === 0 && (
         <div className="empty-state">
           <div className="emoji">📭</div>
           <p>No bookings yet. Go find a space!</p>
@@ -313,6 +384,69 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
         </div>
       )}
 
+      {/* Waitlist offers: a freed slot held for this user until the countdown ends */}
+      {offers.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <h3 style={{ fontWeight: 700, marginBottom: 12, fontSize: 16, color: '#5a4a3a' }}>
+            A slot opened up ({offers.length})
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {offers.map((b) => (
+              <div key={`offer-${b.bookingId}`} style={{
+                display: 'flex',
+                alignItems: 'center',
+                padding: '14px 20px',
+                background: 'linear-gradient(135deg, #ecfdf5, #d1fae5)',
+                borderRadius: 16,
+                border: '1px solid #6ee7b7',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}>
+                <span style={{ fontSize: 20 }}>🎟️</span>
+                <span style={{ flex: 1, minWidth: 200, fontSize: 13, color: '#065f46', fontWeight: 600 }}>
+                  {b.spaceName}, {formatTime(b.startTime)} ~ {formatTime(b.endTime)}.
+                  Held for you for {timeLeft(b.offerExpiresAt)}.
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button className="btn btn-success" style={{ fontSize: 13 }}
+                    onClick={() => handleConfirmOffer(b.bookingId, b.spaceName)}>
+                    Confirm
+                  </button>
+                  <button className="btn btn-secondary" style={{ fontSize: 13 }}
+                    onClick={() => handleCancel(b.bookingId, b.spaceName)}>
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {waiting.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <h3 style={{ fontWeight: 700, marginBottom: 12, fontSize: 16, color: '#5a4a3a' }}>
+            Waitlist ({waiting.length})
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {waiting.map((w) => (
+              <div key={w.waitlistId} className="card" style={{ display: 'flex', alignItems: 'center', padding: '14px 20px', cursor: 'default', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: 200 }}>
+                  <h4 style={{ fontWeight: 700, marginBottom: 2, fontSize: 14 }}>{w.spaceName}</h4>
+                  <p style={{ fontSize: 13, color: '#7a6a5a' }}>
+                    {formatTime(w.startTime)} ~ {formatTime(w.endTime)}. Offered to you if it frees up.
+                  </p>
+                </div>
+                <button className="btn btn-secondary" style={{ fontSize: 13 }}
+                  onClick={() => handleLeaveWaitlist(w.waitlistId)}>
+                  Leave
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {active.length > 0 && (
         <>
           <h3 style={{ fontWeight: 700, marginBottom: 16, fontSize: 16, color: '#5a4a3a' }}>
@@ -376,13 +510,37 @@ export default function Bookings({ onDismiss, onNotificationsUpdate }) {
                     {formatTime(b.startTime)} ~ {formatTime(b.endTime)}
                   </p>
                 </div>
-                <span className={`badge ${b.status === 'cancelled' ? 'badge-status-cancelled' : b.status === 'released' ? 'badge-status-cancelled' : 'badge-status-confirmed'}`} style={{ padding: '6px 16px' }}>
-                  {b.status === 'cancelled' ? 'Cancelled' : b.status === 'released' ? 'Released' : 'Completed'}
+                <span className={`badge ${b.status === 'completed' ? 'badge-status-confirmed' : 'badge-status-cancelled'}`} style={{ padding: '6px 16px' }}>
+                  {{ cancelled: 'Cancelled', released: 'Released', completed: 'Completed', offer_expired: 'Offer expired', offered: 'Offer expired' }[b.status] || b.status}
                 </span>
               </div>
             ))}
           </div>
         </>
+      )}
+
+      {codePrompt && (
+        <div className="modal-overlay" onClick={() => setCodePrompt(null)}>
+          <form className="modal" style={{ padding: 24, maxWidth: 360 }} onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => { e.preventDefault(); handleCheckIn(codePrompt.bookingId, codePrompt.spaceName, code); }}>
+            <h3 style={{ fontWeight: 800, fontSize: 18, marginBottom: 4, textAlign: 'center' }}>Check in</h3>
+            <p style={{ textAlign: 'center', color: '#7a6a5a', fontSize: 13, marginBottom: 16 }}>
+              Enter the 6-digit code shown on the screen at {codePrompt.spaceName}.
+            </p>
+            <input className="input" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7}
+              placeholder="000000" value={code}
+              onChange={(e) => setCode(e.target.value.replace(/[^0-9 ]/g, ''))}
+              style={{ width: '100%', textAlign: 'center', fontSize: 28, letterSpacing: 8, fontWeight: 700, marginBottom: 10 }} />
+            {codePrompt.error && (
+              <p style={{ color: '#b91c1c', fontSize: 13, textAlign: 'center', marginBottom: 10 }}>{codePrompt.error}</p>
+            )}
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setCodePrompt(null)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" style={{ flex: 1 }}
+                disabled={code.replace(/ /g, '').length !== 6}>Check in</button>
+            </div>
+          </form>
+        </div>
       )}
 
       {showReviewModal && reviewTarget && (

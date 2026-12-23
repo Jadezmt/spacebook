@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { API_URL } from '../config';
+import { apiFetch } from '../api';
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -21,7 +21,7 @@ export default function Analytics({ user }) {
 
     const fetchAnalytics = async () => {
       try {
-        const res = await fetch(`${API_URL}/analytics?userId=${user.userId}`);
+        const res = await apiFetch('/analytics');
         const result = await res.json();
         if (!res.ok) throw new Error(result.error || 'Failed to fetch analytics');
         setData(result);
@@ -82,6 +82,8 @@ export default function Analytics({ user }) {
           { label: 'No-Shows', value: g.totalReleased || 0, color: '#fbbf24' },
           { label: 'Completed', value: g.totalCompleted || 0, color: '#60a5fa' },
           { label: 'Reviews', value: g.totalReviews || 0, color: '#a78bfa' },
+          // Freed slots (cancelled or no-show) that someone on the waitlist took over
+          { label: 'Recovered via Waitlist', value: g.totalOffersAccepted || 0, color: '#10b981' },
         ].map(({ label, value, color }) => (
           <div key={label} className="card" style={{
             flex: '1 1 140px',
