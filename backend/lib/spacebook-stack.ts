@@ -1000,10 +1000,10 @@ export class SpacebookStack extends cdk.Stack {
     // its text, not by reference: it lists this site among its allowed origins, and the two
     // would depend on each other. A room without a photo of its own is shown with one of the
     // stock pictures built into the frontend, so no other host is involved.
-    const photoHosts = [
-      `https://${photosBucketName}.s3.${this.region}.${this.urlSuffix}`,
-      `https://${photosBucketName}.s3.${this.urlSuffix}`,
-    ].join(' ');
+    // One host: the bucket's regional one, which is what every signed address is made for
+    // (services/common/photos.py). The global host redirects while a bucket is new, and a
+    // redirect to a host that is not listed here is blocked.
+    const photoHosts = `https://${photosBucketName}.s3.${this.region}.${this.urlSuffix}`;
     const contentSecurityPolicy = [
       "default-src 'self'",
       "script-src 'self'",

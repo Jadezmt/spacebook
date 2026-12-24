@@ -631,6 +631,29 @@ mouse. And the first reset request, which met a function that had not run yet, t
 one-second floor hides the difference between a known and an unknown address only once the
 functions are warm.
 
+### Room photos, the next day
+
+One thing had been left untried on the deployed site: uploading a room's photo. Tried on
+2026-12-24, it turned up a defect that no local run could show.
+
+Storing the photo worked: the upload address was at the bucket's regional host, the bucket
+answered the site's preflight and refused another site's, and the file arrived. Showing it did
+not. The two functions that list rooms signed the address for reading a photo with the client's
+defaults, which name the bucket's global host; for a bucket that is new, S3 answers that host
+with a redirect to a third one. The command-line check followed the redirect and got the
+picture. Chrome, holding the page to its content security policy, refused the redirect's
+target, and the page fell back to its stock picture without a word: nothing looked broken.
+
+All three functions now make their addresses in one place (`common/photos.py`), for the
+bucket's regional host and with Signature Version 4, and the policy names that one host. After
+redeploying, the room's card in Chrome showed the uploaded file from the bucket, a `PUT` from
+the page to the bucket was let through by the policy and answered by S3, and a `PUT` to another
+host was blocked. Four tests hold this in place, one of them comparing the host of every
+address the API hands out with the host in the synthesized policy.
+
+Not done: the upload through the web app's own form on the deployed site. The steps it takes
+were made one by one, the signed upload from a program that sent the site's origin.
+
 ## Limits
 
 * **A code can be relayed.** Someone at the door can read it to someone who is not.
