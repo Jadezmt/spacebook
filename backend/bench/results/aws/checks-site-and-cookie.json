@@ -1,0 +1,225 @@
+{
+  "run": "51b79663",
+  "at": "2026-12-23T16:09:45",
+  "access": {
+    "no_token": 401,
+    "no_token_answer_has_cors_header": true,
+    "function_answer_has_cors_header": true,
+    "another_origin_is_allowed": false,
+    "forged_token": 401,
+    "unsigned_token": 401,
+    "booking_belongs_to_the_signed_in_user": true,
+    "someone_elses_booking": {
+      "read": 403,
+      "cancel": 403,
+      "list": 403,
+      "list_by_room": 403
+    },
+    "someone_elses_room": 403,
+    "analytics_as_a_normal_user": 403,
+    "own_booking_cancel": 200,
+    "sign_in_ms": {
+      "median": 481.0,
+      "max": 524.3
+    },
+    "seven_wrong_passwords": [
+      401,
+      401,
+      401,
+      401,
+      401,
+      429,
+      429
+    ],
+    "password_change": 200,
+    "old_token_refused_after_seconds": 302.7,
+    "new_password_signs_in": 200
+  },
+  "site": {
+    "pages_load": {
+      "/": true,
+      "/bookings": true,
+      "/spaces/some-room": true,
+      "/reset-password": true
+    },
+    "unknown_api_route_is_not_answered_with_a_page": true,
+    "page_headers": {
+      "only_own_scripts": true,
+      "https_only": true,
+      "not_in_a_frame": true
+    },
+    "spaces_through_the_site": 200,
+    "sign_in": 200,
+    "answer_has_a_token": false,
+    "cookie": {
+      "name": "__Host-session",
+      "flags": [
+        "httponly",
+        "path=/",
+        "samesite=strict",
+        "secure"
+      ]
+    },
+    "read_with_cookie": 200,
+    "read_without_cookie": 401,
+    "cookie_at_the_api_address": 401,
+    "token_through_the_site": 200,
+    "write_with_cookie_from_no_origin": [
+      403,
+      "CROSS_SITE"
+    ],
+    "write_with_cookie_from_another_site": [
+      403,
+      "CROSS_SITE"
+    ],
+    "write_with_cookie_from_the_site": [
+      200,
+      "erin (renamed)"
+    ],
+    "book_with_cookie": 201,
+    "booking_belongs_to_the_signed_in_user": true,
+    "cancel_with_cookie": 200,
+    "spaces_ms": {
+      "api_address": 90.2,
+      "through_the_site": 129.9
+    },
+    "sign_out": [
+      200,
+      "__Host-session",
+      true
+    ]
+  },
+  "recovery": {
+    "same_answer_for_known_and_unknown": true,
+    "answer": 202,
+    "median_seconds": {
+      "known": 1.242,
+      "unknown": 1.086
+    },
+    "made_up_link": [
+      400,
+      "INVALID_LINK"
+    ],
+    "old_password_still_signs_in": true,
+    "send_confirmation_again": [
+      503,
+      "MAIL_UNAVAILABLE"
+    ]
+  },
+  "contention": {
+    "clients": 50,
+    "rounds": 20,
+    "answers": {
+      "409 SLOT_TAKEN": 980,
+      "201": 20
+    },
+    "winners_per_round": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "bookings_holding_each_slot": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "rounds_with_exactly_one_winner": 20,
+    "requests_sent": 1000,
+    "requests_sent_again": 0,
+    "latency_ms": {
+      "p50": 161.2,
+      "p95": 678.7,
+      "p99": 1049.7
+    }
+  },
+  "idempotency": {
+    "trials": 10,
+    "trials_with_one_booking_returned_to_all": 10,
+    "statuses": {
+      "[200, 200, 200, 200, 200, 200, 200, 200, 200, 201]": 10
+    }
+  },
+  "limits": {
+    "twelve_rooms_at_twelve_times": {
+      "answers": {
+        "201": 3,
+        "409 ACTIVE_LIMIT": 9
+      },
+      "bookings_the_server_holds": 3,
+      "slots_counted": 3,
+      "active_counted": 3
+    },
+    "twelve_rooms_at_the_same_time": {
+      "answers": {
+        "409 OVERLAP": 11,
+        "201": 1
+      },
+      "bookings_the_server_holds": 1,
+      "slots_counted": 1,
+      "active_counted": 1
+    },
+    "limits": {
+      "bookings_at_a_time": 3,
+      "rooms_at_one_time": 1
+    }
+  },
+  "waitlist": {
+    "repeats": 10,
+    "offers_seen": 10,
+    "cancel_to_offer_ms": {
+      "median": 253.2,
+      "max": 451.7
+    }
+  },
+  "presence": {
+    "turned_on_by_someone_else": 403,
+    "without_a_code": "400 CODE_REQUIRED",
+    "wrong_code": "403 WRONG_CODE (4 left)",
+    "code_from_ninety_seconds_ago": "403 WRONG_CODE",
+    "code_on_the_display": "200 checked_in by code"
+  },
+  "release": {
+    "bookings": 5,
+    "released": 5,
+    "seconds_after_deadline": {
+      "min": 2.0,
+      "median": 40.0,
+      "max": 48.0
+    }
+  },
+  "note": "All checks from one run; 'site' is from a second run minutes later, after the tool's page test was corrected (it had looked for a marker beyond the part of the page it keeps)."
+}

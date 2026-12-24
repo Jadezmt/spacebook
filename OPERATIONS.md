@@ -6,12 +6,14 @@ is caught by the reconciler, a message that can not be processed goes to a dead-
 Every one of those mechanisms fails quietly on purpose. This document is about what was missing:
 a way for a person to find out that one of them is in use, and to see what happened.
 
-**Run on AWS once** (2026-12-22, one deployment in an account limited to 10 concurrent
-executions, looked at after about 12,000 requests of load, then destroyed). Seen there: CloudWatch extracts the
-metrics from the log lines, the 15 alarms and the dashboard are created, traces arrive, a query
-from this document runs in Logs Insights, and `cdk destroy` removes the log groups. Not seen: an
-alarm changing state (none had reason to, and none was made to), a dead-letter redrive, and
-anything in a lab account. The places that depend on those say "not yet run on AWS".
+**Run on AWS twice.** On 2026-12-22, in an account limited to 10 concurrent executions:
+CloudWatch extracts the metrics from the log lines, the 15 alarms and the dashboard are created,
+traces arrive, a query from this document runs in Logs Insights, and `cdk destroy` removes the
+log groups. On 2026-12-23, with the limit at 1,000: an alarm fired on its own during a load
+test, and [an incident was staged](#a-staged-incident) in which three alarms fired, a
+subscriber was told, the cause was repaired, the dead letters were moved back and the alarms
+ended. Still not seen: a replay from the stream's dead-letter queue, most of the fifteen alarms
+changing state, and anything in a lab account. The places that depend on those say so.
 
 * [What was wrong, and what changed](#what-was-wrong-and-what-changed)
 * [Logs](#logs)
@@ -19,6 +21,7 @@ anything in a lab account. The places that depend on those say "not yet run on A
 * [Alarms, and what to do about each](#alarms-and-what-to-do-about-each)
 * [Dashboard, tracing and log groups](#dashboard-tracing-and-log-groups)
 * [Testing](#testing)
+* [A staged incident](#a-staged-incident)
 * [What is still missing](#what-is-still-missing)
 * [Deploying it](#deploying-it)
 
@@ -182,6 +185,10 @@ dashboard counters are short by those events.
    `aws sqs start-message-move-task --source-arn <arn of SpaceBook-AnalyticsDLQ>`.
    This is always safe. An event that was in fact counted is rejected by its marker
    ([Events and counters](BOOKING_LIFECYCLE.md#events-and-counters)).
+4. **Look again two minutes later and move once more if the queue is not empty.** A message that
+   used up its deliveries while the function was broken is put here only when the queue next
+   tries to hand it out, which can be after the repair and after the first move has finished.
+   In the staged incident 18 of 108 messages arrived that way.
 
 **`StreamDLQ`** is different: the message is not the change itself. Lambda sends a note that says
 which function gave up (`requestContext.functionArn`), on which stream and shard, and between
@@ -201,7 +208,8 @@ which sequence numbers (`DDBStreamBatchInfo`). It can not be moved back anywhere
    Both consumers can process a change twice without harm.
 4. Delete the note from the queue; the alarm ends when it is empty.
 
-The redrive and the replay were not yet run on AWS.
+The redrive of `AnalyticsDLQ` was run on AWS ([A staged incident](#a-staged-incident)). The
+replay from the stream was not.
 
 ### `Api-5xx`
 
@@ -363,7 +371,7 @@ DynamoDB Local, here with stdout captured, and read the synthesized template.
 | Nothing secret | One test registers, signs in with right and wrong passwords, turns on proof of presence, checks in with a wrong and a right code, changes password and email, and uses a revoked and a garbage token. Neither password, token, signature, display key, password hash, check-in code nor any `@` may appear anywhere in what was written. A second test breaks the sign-in path and checks the traceback line the same way. |
 | Metrics | Each line that carries metrics is checked against the Embedded Metric Format: namespace, declared names, integer values, dimensions present. The reconciler writes zeros. A change whose record is retried twice is counted once. |
 | The authorizer | Allowed, refused and failed are told apart; only the last is counted. |
-| The template | Every dead-letter queue found in the template has an alarm. Every alarm has an action that is a topic in the stack, and says what missing data means. Every function has a log group with retention and deletion, and active tracing. Every function fed by a stream or a queue, the deadline function and the reconciler have an error alarm and a throttle alarm. The alarms and the dashboard read exactly the metrics that `metrics.py` declares, no more and no fewer. No email address is in the template. The template has 309 resources (CloudFormation allows 500); the test fails above 400. |
+| The template | Every dead-letter queue found in the template has an alarm. Every alarm has an action that is a topic in the stack, and says what missing data means. Every function has a log group with retention and deletion, and active tracing. Every function fed by a stream or a queue, the deadline function and the reconciler have an error alarm and a throttle alarm. The alarms and the dashboard read exactly the metrics that `metrics.py` declares, no more and no fewer. No email address is in the template. The template has 356 resources (CloudFormation allows 500); the test fails above 400. |
 
 To check that the tests can fail, 41 deliberate faults were introduced one at a time: 24 in the
 functions and 17 in the stack, each of the latter followed by a new `cdk synth`.
@@ -390,13 +398,67 @@ functions and 17 in the stack, each of the latter followed by a new `cdk synth`.
 All 41 were caught. The faults were chosen after the tests were written and by the same person,
 so this shows that the assertions bite, not that nothing is missing.
 
+## A staged incident
+
+Tests show that an alarm is defined. They do not show that it fires, that anyone is told, or
+that the instructions above work. `python -m bench.alarm_drill <api url>` breaks a deployment on
+purpose and follows it through; it ran on 2026-12-23 (raw result:
+`backend/bench/results/aws/alarm-drill.json`).
+
+**The fault.** The analytics consumer and the dashboard function were pointed at a table that
+does not exist, for 430 seconds. Meanwhile 67 bookings were made and cancelled through the API
+(134 events for the consumer) and the dashboard was opened seven times.
+
+| What happened | When |
+|---|---|
+| Every booking and cancellation was answered as usual | throughout: the fault is behind a queue |
+| The dashboard answered `500 INTERNAL` | from the first request |
+| `AnalyticsDLQ-NotEmpty` went to ALARM | 347 s after the fault |
+| `ProcessAnalyticsEvent-Failing` went to ALARM | 379 s |
+| `Api-5xx` went to ALARM | 389 s |
+| The functions were repaired; 88 messages were in the dead-letter queue | 430 s |
+| First move back to the source queue: 90 messages | right after the repair |
+| 18 more messages arrived in the dead-letter queue | within three minutes of the repair |
+| Second move; the queue stayed empty | about 3 minutes after the repair |
+| The dashboard's counters for the room showed 67 bookings and 67 cancellations | 189 s after the repair |
+| `Api-5xx` back to OK | 139 s after the repair |
+| `AnalyticsDLQ-NotEmpty` back to OK | 577 s |
+| `ProcessAnalyticsEvent-Failing` back to OK | 669 s |
+
+* **Each alarm notified its topic on the way in and on the way out.** CloudWatch's history of
+  each alarm records both actions as executed, and a queue subscribed to the topic for the
+  drill received all six messages. An email address was subscribed as well; that its mails
+  arrived was not checked from here.
+* **Nothing was lost and nothing was counted twice.** 108 of the 134 events went through the
+  dead-letter queue after three failed deliveries each; the other 26 were still being retried
+  when the repair came. Each was counted once.
+* **About six minutes from fault to alarm** is what five-minute periods give. A dead-letter
+  queue needs its three deliveries first (a minute apart), then up to a period for the metric.
+* **The instructions were wrong in one place, and the drill is how that was found.** One move
+  after the repair left 18 messages behind: they had used up their deliveries, but the queue
+  only puts such a message in the dead-letter queue when it next tries to hand it out, which
+  was after the move had finished. The instructions now say to look again; the tool repeats
+  the move until the queue stays empty.
+* **`ProcessAnalyticsEvent-Failing` stays red for eleven minutes after the repair** because it
+  needs two of its last three periods to be clean. That is the price of not firing on a single
+  failure.
+
+The day's load test had already made the same alarm fire for a real reason: the consumer ran
+into its timeout while working off a backlog
+([LOAD_TEST.md](backend/bench/LOAD_TEST.md#with-the-limit-raised-to-1000)).
+
+What the drill does not cover: the other twelve alarms, the stream's dead-letter queue (whose
+messages can not be moved back), and a fault in a function a user is waiting for other than
+the dashboard.
+
 ## What is still missing
 
-* **No alarm has been seen to fire.** On AWS all fifteen were OK after the first load test, in
-  which the reconciler applied nothing and no record failed, so that says the thresholds do not
-  trip on a healthy system and nothing about whether they trip on a broken one. Also not seen
-  there: the dead-letter redrive, and whether the role of a lab account may write to the new
-  log groups.
+* **Twelve of the fifteen alarms have not been seen to fire**, among them everything about the
+  streams, the reconciler and the authorizer. Also not seen: a replay from the stream's
+  dead-letter queue, and whether the role of a lab account may write to the new log groups.
+* **Nothing alarms on the analytics queue falling behind.** Under load it ran two and a half
+  minutes behind for several minutes, and what said so was the consumer's timeout, by accident.
+  An alarm on the age of the oldest message would say it directly.
 * **Requests that API Gateway answers itself leave no request line.** A rejected token leaves
   the authorizer's line. A request without a token (401), a throttled one (429) and one whose
   function could not be invoked (5XX) are counted by API Gateway's metrics and nothing else.
@@ -408,8 +470,7 @@ so this shows that the assertions bite, not that nothing is missing.
   out; that needs the X-Ray SDK, and the functions ship nothing but the standard library and
   boto3.
 * **Functions behind the API have no alarm of their own.** `Api-5xx` covers them as a whole.
-* **No alarm on latency, on DynamoDB, or on the age of the analytics queue.** The first and the
-  last are on the dashboard.
+* **No alarm on latency or on DynamoDB.** Latency is on the dashboard.
 * **Nothing notices an outage while nobody is using the system.** `Api-5xx` needs requests to
   count. A scheduled check that books and cancels a room would close this.
 * **One topic, email only.** No severities, no paging, no escalation, and an email subscription

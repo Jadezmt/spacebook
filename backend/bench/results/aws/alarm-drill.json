@@ -1,0 +1,80 @@
+{
+  "at": "2026-12-23T16:25",
+  "tool": "python -m bench.alarm_drill",
+  "broken_for_s": 430,
+  "while_broken": {
+    "bookings_made": 67,
+    "cancelled": 67,
+    "dashboard_answers": [
+      500
+    ]
+  },
+  "alarms": {
+    "SpaceBook-AnalyticsDLQ-NotEmpty": {
+      "seconds_from_break_to_alarm": 347,
+      "seconds_from_repair_to_ok": 577,
+      "notifications_sent_per_cloudwatch_history": 2
+    },
+    "SpaceBook-ProcessAnalyticsEvent-Failing": {
+      "seconds_from_break_to_alarm": 379,
+      "seconds_from_repair_to_ok": 669,
+      "notifications_sent_per_cloudwatch_history": 2
+    },
+    "SpaceBook-Api-5xx": {
+      "seconds_from_break_to_alarm": 389,
+      "seconds_from_repair_to_ok": 139,
+      "notifications_sent_per_cloudwatch_history": 2
+    }
+  },
+  "what_a_subscriber_was_sent": [
+    {
+      "at_utc": "00:30:51",
+      "alarm": "AnalyticsDLQ-NotEmpty",
+      "state": "ALARM"
+    },
+    {
+      "at_utc": "00:31:23",
+      "alarm": "ProcessAnalyticsEvent-Failing",
+      "state": "ALARM"
+    },
+    {
+      "at_utc": "00:31:32",
+      "alarm": "Api-5xx",
+      "state": "ALARM"
+    },
+    {
+      "at_utc": "00:34:32",
+      "alarm": "Api-5xx",
+      "state": "OK"
+    },
+    {
+      "at_utc": "00:41:51",
+      "alarm": "AnalyticsDLQ-NotEmpty",
+      "state": "OK"
+    },
+    {
+      "at_utc": "00:43:23",
+      "alarm": "ProcessAnalyticsEvent-Failing",
+      "state": "OK"
+    }
+  ],
+  "dead_letters_at_repair": 88,
+  "redrive": {
+    "first_move": 90,
+    "arrived_after_the_first_move": 18,
+    "second_move": "emptied the queue; started by hand, the tool now repeats the move itself"
+  },
+  "counters": {
+    "expected": {
+      "bookings": 67,
+      "cancellations": 67
+    },
+    "counted": {
+      "bookings": 67,
+      "cancellations": 67
+    },
+    "exact": true,
+    "seconds_after_repair": 189
+  },
+  "note": "The tool's own run stopped 8 minutes after the repair, when its temporary credentials ran out while it waited for the last two alarms to end. The alarm times here are CloudWatch's own record of each alarm (describe-alarm-history), read afterwards, and the subscriber's messages were read from the tool's queue afterwards."
+}

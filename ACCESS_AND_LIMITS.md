@@ -556,6 +556,52 @@ The table showed all five released 2 to 43 s after their deadlines, and the chec
 with sleep prevented (the row above). And the script now sends a request again when the
 connection itself fails, after one run ended on a failed TLS handshake.
 
+### The site and the session cookie
+
+A second deployment on 2026-12-23, after the account's limit had been raised to 1,000 concurrent
+executions: the stack with the distribution in front, the built frontend published to it, and
+`python -m bench.live_check <api url> --site <site url>`. Raw results:
+`backend/bench/results/aws/checks-site-and-cookie.json`.
+
+| Check | Result on AWS |
+|---|---|
+| `/`, `/bookings`, `/spaces/<id>`, `/reset-password` at the site's address | each answered with the page (200, `text/html`) |
+| An API route that does not exist, under `/api` | the API's own refusal in JSON, not a page |
+| Headers on the page | the content security policy, `Strict-Transport-Security`, `X-Frame-Options: DENY` |
+| Sign in through the site with `"session": "cookie"` | 200, no token in the answer, `Set-Cookie: __Host-session=...; HttpOnly; Secure; SameSite=Strict; Path=/` |
+| Read with the cookie / without it | 200 / 401 |
+| The same cookie sent to the API's own address | 401: API Gateway does not look at cookies |
+| A program's token sent through the site | 200 |
+| Change the profile with the cookie: no `Origin`, another site's `Origin`, the site's own | `403 CROSS_SITE`, `403 CROSS_SITE`, 200 |
+| Book and cancel with the cookie | 201, the booking belongs to the signed-in user; 200 |
+| Sign out | 200 and the cookie comes back empty with `Max-Age=0` |
+| The list of spaces, median of 15 | 90 ms at the API's address, 130 ms through the site |
+
+The page was also opened in Chrome at the deployed address. It rendered with its fonts and
+pictures; a script element inserted into it did not run and a `fetch` to another site was
+blocked, both by the policy; `document.cookie` was empty after signing in on the local build of
+the same code, and `localStorage` held the user's name and nothing else. The first look found
+one thing the policy broke: the stock picture for rooms without a photo comes from another
+host, which is now named in the policy for images only.
+
+The other checks ran again in the same deployment and gave the outcomes in the table above
+(401s and 403s as before, 20 of 20 slots with one winner, 10 of 10 idempotent, the limits held,
+five of five no-shows released 2 to 48 s after the deadline, median 40 s, the old token refused
+303 s after a password change). Two numbers moved, for reasons that have to do with the
+account, not the change:
+
+* **No request was refused by the platform.** With ten executions half of the contention
+  check's requests were turned away and sent again; with 1,000 all 1,000 were answered the
+  first time.
+* **The slow end of that check is slower: p50 161 ms, p95 679 ms, p99 1,050 ms.** Fifty clients
+  arriving together now get fifty containers started for them instead of ten, and each start
+  costs its 0.6 to 0.9 s once (see the cold-start table in
+  [backend/bench/LOAD_TEST.md](backend/bench/LOAD_TEST.md#with-the-limit-raised-to-1000)). The
+  run was the first traffic the deployment saw after an update had replaced its containers.
+
+What the extra hop costs is the 40 ms in the last row of the table, from one laptop: the request
+goes to CloudFront and from there to API Gateway instead of to API Gateway directly.
+
 ## Limits
 
 * **A code can be relayed.** Someone at the door can read it to someone who is not.
@@ -566,21 +612,20 @@ connection itself fails, after one run ended on a failed TLS handshake.
 * **One shared signing key.** The authorizer could sign tokens as well as verify them. A key
   pair would remove that, at the price of a KMS key or a packaged cryptography library; Python's
   standard library has no asymmetric signatures.
-* **The token is kept in the browser's local storage**, where a script injected into the page
-  could read it. That was left as it is, deliberately. The alternative is a cookie the page's
-  scripts can not read (`HttpOnly`), and a browser only sends such a cookie reliably to the site
-  the page itself came from. This stack does not serve the web app at all: it creates the API
-  (`<id>.execute-api.<region>.amazonaws.com`) and the frontend is built separately and put
-  wherever its operator hosts it (an S3 website, going by the README), so the two are different
-  sites and the cookie would be a
-  third-party one, which Safari and Firefox block or isolate by default. The production path is to
-  put both behind one CloudFront distribution (the app at `/`, the API at `/api/*`), switch the
-  authorizer from the `Authorization` header to a request authorizer that reads the cookie, and
-  add protection against cross-site request forgery, because unlike a header a cookie is sent
-  by the browser on its own. That is a change of hosting, not of a storage call, and was not
-  attempted here. What limits the damage meanwhile: the token lasts eight hours, a password
-  change or reset ends it, and it can no longer be turned into the account for good, because
-  changing the address or the password needs the current password.
+* **A script that gets to run in the page can still act as the user while the page is open.**
+  The cookie keeps it from taking the session away with it, and the content security policy
+  keeps scripts from other places and inline scripts from running at all, but a flaw in the
+  app's own code that let one run would leave it free to call the API from inside the page.
+* **Signing out does not cancel the token.** It empties the cookie, which is the only place the
+  token was. A copy taken some other way (from a program that signed in at the API's address)
+  works until it expires or the password changes.
+* **The API keeps its own address**, open to anyone with a token. Nothing forces traffic
+  through the distribution, so rules added there (a firewall, say) would not cover it.
+* **The session cookie has only been used in Chrome.** On a development machine it relies on
+  the browser accepting a cookie over plain http for `localhost`; Safari was not tried.
+* **The stock picture for rooms without a photo is fetched from a third party**
+  (`images.unsplash.com`), which therefore sees each visitor's address. Bundling the pictures
+  would remove both that and the one exception in the image rule of the policy.
 * **Tokens last eight hours and are not refreshed**, and revocation takes up to the authorizer's
   cache period. That includes a password reset: a stolen session survives it by up to five
   minutes.

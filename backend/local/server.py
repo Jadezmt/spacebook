@@ -214,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def seed() -> None:
-    """Two users (one admin) and three spaces, so the UI has something to show."""
+    """Two users (one admin) and six spaces, so the UI has something to show."""
     from common import auth
     ddb = aws.ddb()
     for user_id, name, role in (("demo-admin", "Ada Admin", "admin"), ("demo-user", "Sam Student", "user")):
@@ -225,14 +225,23 @@ def seed() -> None:
             "emailVerified": True,
         })
         ddb.put_item(TableName=config.users_table(), Item={"userId": f"email#{email}", "ownerId": user_id})
-    for space_id, name, kind, capacity in (
-        ("study-a", "Sunny Study Room A", "Study Room", 4),
-        ("meeting-1", "Meeting Room 1", "Meeting Room", 8),
-        ("gym-1", "Gym Slot 1", "Gym Slot", 2),
+    for space_id, name, kind, capacity, amenities, description in (
+        ("study-a", "Sunny Study Room A", "Study Room", 4, ["Wi-Fi", "Whiteboard", "Power Outlets"],
+         "A bright room on the south side with a wall-length whiteboard."),
+        ("study-b", "Quiet Booth 2", "Study Room", 2, ["Wi-Fi", "Power Outlets"],
+         "A two-seat booth at the end of the corridor. No calls."),
+        ("meeting-1", "Meeting Room 1", "Meeting Room", 8, ["Wi-Fi", "Projector", "Whiteboard"],
+         "The standard meeting room next to the stairs."),
+        ("meeting-2", "Skyline Boardroom", "Meeting Room", 12, ["Wi-Fi", "Projector", "Video Conferencing"],
+         "The long table on the top floor, with the view."),
+        ("gym-1", "Weights Bay", "Gym Slot", 2, ["Free Weights", "Lockers"],
+         "One rack and one bench, booked by the half hour."),
+        ("gym-2", "Yoga Studio", "Gym Slot", 10, ["Mirrors", "Yoga Mats", "Sound System"],
+         "A mirrored room with mats for ten."),
     ):
         ddb.put_item(TableName=config.spaces_table(), Item={
             "spaceId": space_id, "name": name, "type": kind, "capacity": capacity,
-            "description": f"{name} (demo data)", "amenities": ["Wi-Fi"], "createdBy": "demo-admin",
+            "description": description, "amenities": amenities, "createdBy": "demo-admin",
             "rating": 0, "reviewCount": 0,
         })
 
