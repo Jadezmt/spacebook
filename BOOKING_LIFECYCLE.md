@@ -277,14 +277,14 @@ when it is due and nothing otherwise.
 
 Deployed to us-west-2 with `cdk deploy` (API Gateway, 30 Lambda functions, DynamoDB on demand,
 SNS, SQS, EventBridge Scheduler) and measured over HTTP from a laptop with
-`python -m bench.live_check`. Two accounts were used: an AWS Academy lab account for the first
+`python -m bench.live_check`. Two accounts were used: a restricted sandbox account for the first
 version, and a new personal account for the final one. These runs were made before
 authentication, check-in codes and per-user limits were added; the run with those is in
 [ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md#on-aws).
 
 | Check | Result |
 |---|---|
-| 50 simultaneous requests for a free slot, 20 slots | 20 of 20 slots had exactly one winner, and the server showed exactly one booking holding each slot afterwards. Median 137 ms, p95 228 ms, p99 282 ms. (Same result on the lab account in two earlier runs: 40 of 40.) |
+| 50 simultaneous requests for a free slot, 20 slots | 20 of 20 slots had exactly one winner, and the server showed exactly one booking holding each slot afterwards. Median 137 ms, p95 228 ms, p99 282 ms. (Same result on the sandbox account in two earlier runs: 40 of 40.) |
 | One request sent 10 times at once with one key, 10 trials | 10 of 10 trials returned the same booking to all ten: nine `200` and one `201`. |
 | Cancel a booking someone is waiting for, 10 times | Offer visible to the next person after a median of 340 ms; slowest 635 ms. |
 | Book the current slot and never check in, 15 bookings in 3 runs | All released; 1 to 48 s after the deadline, medians 14 to 18 s. |
@@ -400,13 +400,13 @@ npx cdk deploy
 python tools/publish_site.py     # build the web app and put it in the site's bucket
 ```
 
-In an account that cannot create IAM roles (AWS Academy Learner Lab), deploy with the existing
+In an account that cannot create IAM roles, deploy with the existing
 role and a bucket for the function code:
 
 ```
 aws s3 mb s3://<bucket>
 npx cdk deploy --output cdk.out.aws \
-    -c labRoleArn=arn:aws:iam::<account>:role/LabRole -c assetsBucket=<bucket>
+    -c sharedRoleArn=arn:aws:iam::<account>:role/<existing role> -c assetsBucket=<bucket>
 ```
 
 Then, with the API URL from the output (the script registers its own accounts and creates the

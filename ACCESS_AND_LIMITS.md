@@ -720,7 +720,7 @@ On recovery, confirmation and origins:
 * **The confirmation requirement is checked when booking and joining a waitlist, nowhere else.**
   An account that changes its address keeps its bookings and may still accept a waitlist offer.
   Admins are not exempt, and accounts that existed before have to confirm once.
-* **In an account that can not create IAM roles** (`labRoleArn`) the stack can not grant the
+* **In an account that can not create IAM roles** (`sharedRoleArn`) the stack can not grant the
   permission to send mail; the shared role must already have it.
 * **`bench/live_check.py` registers about seventy accounts with addresses that do not exist.**
   Against a deployment with a sender each would be sent a mail that bounces, and where

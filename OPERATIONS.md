@@ -13,7 +13,7 @@ log groups. On 2026-12-23, with the limit at 1,000: an alarm fired on its own du
 test, and [an incident was staged](#a-staged-incident) in which three alarms fired, a
 subscriber was told, the cause was repaired, the dead letters were moved back and the alarms
 ended. Still not seen: a replay from the stream's dead-letter queue, most of the fifteen alarms
-changing state, and anything in a lab account. The places that depend on those say so.
+changing state, and anything in an account that can not create IAM roles. The places that depend on those say so.
 
 * [What was wrong, and what changed](#what-was-wrong-and-what-changed)
 * [Logs](#logs)
@@ -347,7 +347,7 @@ the function, and the function's log lines carry the `traceId`.
 **Log groups.** Each function writes to `/aws/lambda/SpaceBook-<name>`, created by the stack with
 30 days' retention and deleted with it.
 
-**With `-c labRoleArn`** (an account that can not create IAM roles) the stack can not attach a
+**With `-c sharedRoleArn`** (an account that can not create IAM roles) the stack can not attach a
 policy to the role it is given, and two things follow:
 
 * Tracing is off. Active tracing needs two X-Ray permissions on the function's role. Without
@@ -455,7 +455,7 @@ the dashboard.
 
 * **Twelve of the fifteen alarms have not been seen to fire**, among them everything about the
   streams, the reconciler and the authorizer. Also not seen: a replay from the stream's
-  dead-letter queue, and whether the role of a lab account may write to the new log groups.
+  dead-letter queue, and whether the role of an account that can not create its own may write to the new log groups.
 * **Nothing alarms on the analytics queue falling behind.** Under load it ran two and a half
   minutes behind for several minutes, and what said so was the consumer's timeout, by accident.
   An alarm on the age of the oldest message would say it directly.
@@ -499,5 +499,5 @@ allows X-Ray:
 
 ```
 npx cdk deploy --output cdk.out.aws \
-    -c labRoleArn=arn:aws:iam::<account>:role/LabRole -c assetsBucket=<bucket> -c alarmEmail=you@example.com
+    -c sharedRoleArn=arn:aws:iam::<account>:role/<existing role> -c assetsBucket=<bucket> -c alarmEmail=you@example.com
 ```

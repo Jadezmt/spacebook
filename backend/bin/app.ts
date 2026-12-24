@@ -4,10 +4,10 @@ import { SpacebookStack } from '../lib/spacebook-stack';
 
 const app = new cdk.App();
 
-// With -c labRoleArn=... (accounts that can not create IAM roles) the stack is deployed with the
+// With -c sharedRoleArn=... (accounts that can not create IAM roles) the stack is deployed with the
 // caller's own credentials and its code is uploaded to a bucket named with -c assetsBucket=...,
 // instead of going through the roles `cdk bootstrap` would create.
-const withoutBootstrap = app.node.tryGetContext('labRoleArn')
+const withoutBootstrap = app.node.tryGetContext('sharedRoleArn')
   ? new cdk.CliCredentialsStackSynthesizer({
       fileAssetsBucketName: app.node.tryGetContext('assetsBucket'),
     })

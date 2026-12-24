@@ -1,21 +1,41 @@
-# SpaceBook — Shared Space Booking System
+# SpaceBook
 
-A cloud-native shared space booking platform that allows users to discover, reserve, and check into shared spaces such as study rooms, meeting rooms, and gym slots.
+[![CI](https://github.com/Jadezmt/spacebook/actions/workflows/ci.yml/badge.svg)](https://github.com/Jadezmt/spacebook/actions/workflows/ci.yml)
 
-> **Booking lifecycle.** How a slot is booked, released, handed to the waitlist and counted, and
-> how that was tested and measured, is described in [BOOKING_LIFECYCLE.md](BOOKING_LIFECYCLE.md).
->
-> **Access, presence and limits.** Sign-in and who may do what, the check-in code on a room's
-> display, and how much one person may hold: [ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md).
->
-> **Operations.** What is logged and how to query it, the alarms and what to do when one fires,
-> and what is still missing: [OPERATIONS.md](OPERATIONS.md).
->
-> **Load.** A sustained, open-loop load test and what it measured on AWS:
-> [backend/bench/LOAD_TEST.md](backend/bench/LOAD_TEST.md).
+Book a study room, a meeting room or a gym slot by the half hour, check in at the door, and
+hand the room to the next person in line if you do not show up. A React web app on a serverless
+AWS backend (Lambda, DynamoDB, API Gateway, CloudFront), built so that its claims can be checked:
+every number below comes from a test or a measurement in this repository.
 
-Every push runs the linters, synthesizes the stack and runs both test suites
-([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+| | |
+|---|---|
+| ![What is free right now](docs/screenshots/board.jpg) | ![Every room with its day](docs/screenshots/rooms.jpg) |
+| The home page: what is free right now, updating by itself | Every room with its day in miniature; search, filters, "Surprise me" |
+| ![A room's day](docs/screenshots/room.jpg) | ![Bookings as tickets](docs/screenshots/bookings.jpg) |
+| A room's day: click or use the arrow keys, several half hours at once | Bookings as tickets, counting down to check-in |
+
+## What it does, and how that was checked
+
+* **No slot is ever held by two bookings.** Checking and then writing let 2,570 bookings into
+  100 slots under contention; one transaction with an item per slot lets in exactly 100.
+  [BOOKING_LIFECYCLE.md](BOOKING_LIFECYCLE.md)
+* **No-shows are released and the waitlist is offered the room**, by a timer per booking with
+  a reconciler behind it, and counted exactly once although messages arrive more than once.
+* **1,200 requests a second on AWS**: 190,500 requests, none refused, none failed, p99 under
+  200 ms. A 1.9 s p99 was traced to cold starts and brought to about 0.3 s.
+  [backend/bench/LOAD_TEST.md](backend/bench/LOAD_TEST.md)
+* **Sign-in without a token in the page.** An authorizer that refuses by default, a session
+  cookie scripts can not read, a content security policy, check-in codes on a door display,
+  per-person limits enforced inside the booking's transaction.
+  [ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md)
+* **Someone is told when it breaks.** Structured logs, 10 metrics, 15 alarms, tracing, and a
+  staged incident in which three alarms fired, the cause was repaired and the lost work was
+  put back. [OPERATIONS.md](OPERATIONS.md)
+* **441 automated tests** (263 backend against DynamoDB Local, 178 frontend) run with the
+  linters and a synthesis of the stack on every push
+  ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+
+Each document ends with what was not verified and what is still missing.
 
 ## Two questions worth asking
 

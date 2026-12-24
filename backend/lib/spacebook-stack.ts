@@ -24,16 +24,16 @@ export class SpacebookStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
-    // Some accounts (AWS Academy Learner Lab) do not allow creating IAM roles. Deploying with
-    //   -c labRoleArn=arn:aws:iam::<account>:role/LabRole
+    // Some accounts (a sandbox with restricted permissions, for one) do not allow creating IAM roles. Deploying with
+    //   -c sharedRoleArn=arn:aws:iam::<account>:role/<existing role>
     // makes every function, and the scheduler, use that existing role instead.
-    const labRoleArn: string | undefined = this.node.tryGetContext('labRoleArn');
+    const sharedRoleArn: string | undefined = this.node.tryGetContext('sharedRoleArn');
 
     // Bookings are made in the venue's wall-clock time (-c venueTimezone=Europe/Berlin);
     // everything else is stored in UTC. See services/common/clock.py.
     const venueTimezone: string = this.node.tryGetContext('venueTimezone') ?? 'America/Los_Angeles';
-    const sharedRole = labRoleArn
-      ? iam.Role.fromRoleArn(this, 'SharedRole', labRoleArn, { mutable: false })
+    const sharedRole = sharedRoleArn
+      ? iam.Role.fromRoleArn(this, 'SharedRole', sharedRoleArn, { mutable: false })
       : undefined;
 
     // The web app is served by this stack, from the address of the distribution defined in the
@@ -255,7 +255,7 @@ export class SpacebookStack extends cdk.Stack {
     // segment, so a slow request shows where the time went. The stack gives each function's role
     // the two X-Ray permissions this needs. It can not give them to a role it does not own, and
     // without them the traces are lost at best and the deployment is refused at worst. So with
-    // -c labRoleArn tracing stays off unless the role is known to have them:  -c tracing=active
+    // -c sharedRoleArn tracing stays off unless the role is known to have them:  -c tracing=active
     const traced = !sharedRole || this.node.tryGetContext('tracing') === 'active';
 
     const createPythonLambda = (
@@ -268,9 +268,9 @@ export class SpacebookStack extends cdk.Stack {
       // Left to itself Lambda creates a log group on the first invocation: one that keeps its
       // logs for ever and that `cdk destroy` does not know about. This one belongs to the stack.
       // A month covers looking into something reported a couple of weeks later (the dead-letter
-      // queues keep a message for 14 days). With -c labRoleArn the stack can not grant the role
+      // queues keep a message for 14 days). With -c sharedRoleArn the stack can not grant the role
       // permission to write here, so the name stays under /aws/lambda/, the prefix an existing
-      // role such as LabRole is most likely to cover. It can not be the name Lambda would have
+      // role handed out by such an account is most likely to cover. It can not be the name Lambda would have
       // used itself: in an account where the stack is already deployed those groups exist.
       const logGroup = new logs.LogGroup(this, `${name}Logs`, {
         logGroupName: `/aws/lambda/SpaceBook-${name}`,
@@ -769,7 +769,7 @@ export class SpacebookStack extends cdk.Stack {
     // Operations: alarms and a dashboard
     // ────────────────────────────────────────────
     // What each alarm means and what to do about it is in OPERATIONS.md. Nothing in this section
-    // needs an IAM policy, so it is the same with -c labRoleArn.
+    // needs an IAM policy, so it is the same with -c sharedRoleArn.
 
     const alarmTopic = new sns.Topic(this, 'AlarmTopic', {
       topicName: 'SpaceBook-Alarms',
