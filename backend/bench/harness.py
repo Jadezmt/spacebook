@@ -20,7 +20,6 @@ log.write = lambda *args, **kwargs: None
 
 RESULTS = HERE / "results" / "local"
 BASELINE = HERE / "_baseline"          # the previous implementation, checked out of git
-BASELINE_REF = "baseline"              # the tag on the first version of the project
 REPO = HERE.parent.parent
 
 READS = {"GetItem", "Query", "Scan", "BatchGetItem", "TransactGetItems"}
@@ -50,9 +49,10 @@ atexit.register(drop_tables)
 
 
 def previous(path: str, name: str, environment: dict = None):
-    """Import a file as it was in the first version (the `baseline` tag), e.g. the old create_booking handler."""
+    """Import a file as it was in the first version (the repository's first commit), e.g. the old create_booking handler."""
     BASELINE.mkdir(exist_ok=True)
-    source = subprocess.run(["git", "show", f"{BASELINE_REF}:{path}"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    first = subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=REPO, capture_output=True, text=True, check=True).stdout.split()[0]
+    source = subprocess.run(["git", "show", f"{first}:{path}"], cwd=REPO, capture_output=True, text=True, check=True).stdout
     target = BASELINE / f"{name}.py"
     target.write_text(source)
     os.environ.update(environment or {})
