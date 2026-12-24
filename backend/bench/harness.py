@@ -51,8 +51,11 @@ atexit.register(drop_tables)
 def previous(path: str, name: str, environment: dict = None):
     """Import a file as it was in the first version (the repository's first commit), e.g. the old create_booking handler."""
     BASELINE.mkdir(exist_ok=True)
-    first = subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=REPO, capture_output=True, text=True, check=True).stdout.split()[0]
-    source = subprocess.run(["git", "show", f"{first}:{path}"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    def git(*arguments) -> str:
+        return subprocess.run(["git", *arguments], cwd=REPO, capture_output=True, text=True, check=True).stdout
+
+    first = git("rev-list", "--max-parents=0", "HEAD").split()[0]
+    source = git("show", f"{first}:{path}")
     target = BASELINE / f"{name}.py"
     target.write_text(source)
     os.environ.update(environment or {})
