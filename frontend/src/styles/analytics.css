@@ -1,0 +1,252 @@
+/* The admin's numbers: ruled figures, ruled tables, charts in ink with the accent for weight. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  margin-bottom: var(--gap-7);
+  overflow: hidden;
+}
+
+.figure {
+  display: grid;
+  gap: 2px;
+  padding: var(--gap-4);
+  box-shadow: 1px 0 0 var(--rule-soft), 0 1px 0 var(--rule-soft);
+}
+
+.figure__value {
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.figure__label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.table th,
+.table td {
+  padding: 10px var(--gap-3);
+  text-align: left;
+  border-bottom: 1px solid var(--rule-soft);
+  white-space: nowrap;
+}
+
+.table thead th {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  border-bottom: var(--line) solid var(--rule);
+}
+
+.table tbody th {
+  font-weight: 600;
+}
+
+.table .table__n {
+  text-align: right;
+}
+
+.table .table__rank {
+  width: 40px;
+  color: var(--ink-soft);
+}
+
+.table .is-good { color: var(--free); font-weight: 600; }
+.table .is-bad { color: var(--taken); font-weight: 600; }
+
+.charts {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: var(--gap-6);
+  margin: var(--gap-7) 0;
+}
+
+.charts .section + .section {
+  margin-top: 0;
+}
+
+.bars {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  height: 200px;
+}
+
+.bars__col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bars__count {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bars__bar {
+  width: 100%;
+  max-width: 44px;
+  background: var(--ink);
+  border-radius: 2px 2px 0 0;
+  transition: height var(--settle);
+}
+
+.bars__label {
+  font-size: 12px;
+  color: var(--ink-soft);
+  padding-top: 4px;
+  border-top: var(--line) solid var(--rule);
+  width: 100%;
+  text-align: center;
+}
+
+.heat {
+  overflow-x: auto;
+}
+
+.heat__grid {
+  display: grid;
+  gap: 3px;
+  min-width: 480px;
+}
+
+.heat__row {
+  display: grid;
+  grid-template-columns: 40px repeat(7, 1fr);
+  gap: 3px;
+}
+
+.heat__day,
+.heat__hour {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-soft);
+  text-align: center;
+  align-self: center;
+}
+
+.heat__hour {
+  text-align: right;
+  padding-right: 6px;
+}
+
+.heat__cell {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  border-radius: 2px;
+  background: var(--paper-deep);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.heat__cell--dark {
+  color: var(--on-accent);
+}
+
+.trend {
+  width: 100%;
+  height: auto;
+}
+
+.trend__grid {
+  stroke: var(--rule-soft);
+  stroke-width: 1;
+}
+
+.trend__line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.trend__dot {
+  fill: var(--sheet);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.trend__axis,
+.trend__value {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  fill: var(--ink-soft);
+}
+
+.trend__value {
+  fill: var(--ink);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.usage {
+  display: grid;
+  grid-template-columns: minmax(120px, auto) 1fr;
+  gap: var(--gap-3) var(--gap-4);
+  align-items: center;
+}
+
+.usage dt {
+  font-weight: 600;
+}
+
+.usage dd {
+  display: grid;
+  grid-template-columns: 1fr 48px 64px;
+  align-items: center;
+  gap: var(--gap-3);
+  text-align: right;
+}
+
+.usage__track {
+  height: 12px;
+  border: var(--line) solid var(--ink);
+  border-radius: 2px;
+  background: var(--sheet);
+  overflow: hidden;
+}
+
+.usage__bar {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .charts {
+    grid-template-columns: 1fr;
+    gap: var(--gap-7);
+  }
+
+  .usage {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .usage dd {
+    margin-bottom: var(--gap-3);
+  }
+}

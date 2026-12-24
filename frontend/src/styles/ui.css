@@ -1,0 +1,577 @@
+/* Shared pieces: buttons, fields, toggles, dialogs, toasts, skeletons, photos, stars, meters. */
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-2);
+  min-height: 44px;
+  padding: 0 var(--gap-4);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+  transition: background var(--quick), color var(--quick), border-color var(--quick), transform var(--quick);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  border-color: var(--rule-soft);
+  color: var(--ink-faint);
+}
+
+.btn--solid {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.btn--solid:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn--solid:disabled {
+  background: var(--paper-deep);
+}
+
+/* The one accent-coloured action on a page: the thing the page is for. */
+.btn--go {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn--go:hover:not(:disabled) {
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
+  color: var(--on-accent);
+}
+
+.btn--go:disabled {
+  background: var(--paper-deep);
+}
+
+.btn--held {
+  background: var(--held-tint);
+  border-color: var(--ink);
+}
+
+.btn--danger {
+  border-color: var(--taken);
+  color: var(--taken);
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: var(--taken);
+  border-color: var(--taken);
+  color: #fff;
+}
+
+.btn--small {
+  min-height: 36px;
+  padding: 0 var(--gap-3);
+  font-size: 14px;
+}
+
+.btn--wide {
+  width: 100%;
+}
+
+.btn--wrap {
+  white-space: normal;
+  padding-top: var(--gap-2);
+  padding-bottom: var(--gap-2);
+}
+
+/* A button that reads as a link, for lesser actions inside text. */
+.text-btn {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  min-height: 24px;
+}
+
+.text-btn:hover:not(:disabled) {
+  color: var(--accent-deep);
+}
+
+.text-btn:disabled {
+  color: var(--ink-faint);
+}
+
+.text-btn--danger {
+  color: var(--taken);
+}
+
+.text-btn--danger:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius);
+  color: inherit;
+}
+
+.icon-btn:hover {
+  background: var(--paper-deep);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+}
+
+/* Fields */
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field__label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field__hint {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px var(--gap-3);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+.input::placeholder {
+  color: var(--ink-faint);
+}
+
+.input:focus-visible {
+  outline-offset: 0;
+}
+
+textarea.input {
+  resize: vertical;
+  min-height: 88px;
+}
+
+select.input {
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%2317181a' stroke-width='1.8'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+
+.form {
+  display: grid;
+  gap: var(--gap-4);
+}
+
+.form__error {
+  color: var(--taken);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.form__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap-4);
+}
+
+@media (max-width: 480px) {
+  .form__row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Toggles: a row of choices, or a set of on/off options */
+.toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.toggle {
+  min-height: 36px;
+  padding: 0 var(--gap-3);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 600;
+  background: transparent;
+  transition: background var(--quick), color var(--quick);
+}
+
+.toggle:hover {
+  background: var(--paper-deep);
+}
+
+.toggle[aria-pressed='true'],
+.toggle[aria-checked='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* Joined: one control with several positions. */
+.toggles--joined {
+  gap: 0;
+  flex-wrap: nowrap;
+}
+
+.toggles--joined .toggle {
+  border-radius: 0;
+  margin-left: calc(var(--line) * -1);
+}
+
+.toggles--joined .toggle:first-child {
+  margin-left: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.toggles--joined .toggle:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.toggles--joined .toggle:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+/* Status lamp: a dot in a status colour with words beside it */
+.lamp {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-2);
+  font-weight: 600;
+}
+
+.lamp::before {
+  content: '';
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+
+.lamp--free::before { background: var(--free); }
+.lamp--taken::before { background: var(--taken); }
+.lamp--held::before { background: var(--held); }
+.lamp--mine::before { background: var(--accent); }
+.lamp--idle::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-faint); }
+
+/* A stamped word: a status that is a fact rather than a state to act on. */
+.mark {
+  display: inline-block;
+  padding: 2px 8px;
+  border: var(--line) solid currentColor;
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.mark--free { color: var(--free); }
+.mark--taken { color: var(--taken); }
+.mark--held { color: var(--held); }
+
+/* Dialog */
+.dialog {
+  width: min(520px, calc(100vw - 2 * var(--gap-4)));
+  max-height: calc(100dvh - 2 * var(--gap-4));
+  padding: 0;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  color: var(--ink);
+  overflow: auto;
+}
+
+.dialog--narrow {
+  width: min(400px, calc(100vw - 2 * var(--gap-4)));
+}
+
+.dialog::backdrop {
+  background: rgb(23 24 26 / 0.62);
+}
+
+.dialog[open] {
+  animation: dialog-in var(--settle) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes dialog-in {
+  from { transform: translateY(12px); opacity: 0; }
+}
+
+.dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--gap-3);
+  padding: var(--gap-4) var(--gap-4) var(--gap-3) var(--gap-5);
+  border-bottom: var(--line) solid var(--rule);
+}
+
+.dialog__title {
+  font-size: 30px;
+  padding-top: 4px;
+}
+
+.dialog__body {
+  padding: var(--gap-5);
+  display: grid;
+  gap: var(--gap-4);
+}
+
+.dialog__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--gap-2);
+  padding-top: var(--gap-2);
+}
+
+/* Toasts: fixed to the corner, so the page under them never moves */
+.toasts {
+  position: fixed;
+  z-index: 60;
+  right: var(--gap-4);
+  bottom: var(--gap-4);
+  left: var(--gap-4);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--gap-2);
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-3);
+  width: min(420px, 100%);
+  padding: var(--gap-3) var(--gap-2) var(--gap-3) var(--gap-4);
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: var(--radius);
+  border-left: 6px solid var(--ink-faint);
+  font-size: 15px;
+  animation: toast-in var(--settle) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.toast--good { border-left-color: var(--board-free); }
+.toast--bad { border-left-color: var(--board-taken); }
+.toast--held { border-left-color: var(--board-held); }
+
+.toast__text {
+  flex: 1;
+  padding-top: 5px;
+}
+
+.toast .icon-btn:hover {
+  background: var(--board-rule);
+}
+
+@keyframes toast-in {
+  from { transform: translateY(16px); opacity: 0; }
+}
+
+/* Skeletons: the shape of what is loading */
+.skeleton {
+  display: block;
+  background: var(--paper-deep);
+  border-radius: var(--radius);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton--text {
+  height: 0.9em;
+  margin: 0.3em 0;
+}
+
+@keyframes skeleton-pulse {
+  50% { opacity: 0.45; }
+}
+
+/* Room photos */
+.photo {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--paper-deep);
+}
+
+.photo > img,
+.photo > svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Stars */
+.stars {
+  display: inline-flex;
+  gap: 1px;
+  color: var(--ink);
+  vertical-align: -2px;
+}
+
+.stars__star {
+  position: relative;
+  display: inline-block;
+}
+
+.stars__star--empty,
+.stars__star--half > svg:first-child {
+  color: var(--rule-soft);
+}
+
+.stars__half {
+  position: absolute;
+  inset: 0;
+  width: 50%;
+  overflow: hidden;
+}
+
+.star-pick {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.star-pick__star {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--rule-soft);
+  border-radius: var(--radius);
+}
+
+.star-pick__star[aria-checked='true'],
+.star-pick__star--lit {
+  color: var(--ink);
+}
+
+/* Meter: how much of an allowance is used */
+.meter {
+  display: grid;
+  gap: 6px;
+}
+
+.meter__head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap-2);
+  font-size: 13px;
+}
+
+.meter__track {
+  display: flex;
+  gap: 3px;
+}
+
+.meter__unit {
+  flex: 1;
+  height: 10px;
+  border: var(--line) solid var(--ink);
+  border-radius: 2px;
+  background: transparent;
+  transition: background var(--settle);
+}
+
+.meter__unit--used {
+  background: var(--ink);
+}
+
+.meter__unit--adding {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.meter__unit--over {
+  background: var(--taken);
+  border-color: var(--taken);
+}
+
+/* The stamp that lands when something is done */
+.stamp {
+  display: inline-block;
+  padding: 6px 18px 4px;
+  border: 4px solid currentColor;
+  border-radius: 6px;
+  color: var(--free);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transform: rotate(-7deg);
+  animation: stamp-down 420ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.stamp--held { color: var(--held); }
+
+@keyframes stamp-down {
+  0% { transform: rotate(-16deg) scale(2.4); opacity: 0; }
+  55% { transform: rotate(-5deg) scale(0.94); opacity: 1; }
+  100% { transform: rotate(-7deg) scale(1); opacity: 1; }
+}
+
+/* A strip of notice under the navigation bar */
+.notice-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-2) var(--gap-4);
+  padding: var(--gap-3) var(--gap-5);
+  background: var(--held-tint);
+  border-bottom: var(--line) solid var(--rule);
+  font-size: 15px;
+}
+
+.notice-strip__problem {
+  color: var(--taken);
+  font-weight: 600;
+}
+
+/* A flap turning over, as on a departures board: used where a value is replaced by a new one. */
+@keyframes flap-over {
+  0% { transform: rotateX(-90deg); opacity: 0; }
+  60% { transform: rotateX(12deg); opacity: 1; }
+  100% { transform: rotateX(0); }
+}

@@ -1,40 +1,39 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { signIn } from '../api';
+import AuthFrame from '../components/AuthFrame';
+import { useFeedback } from '../components/feedbackContext';
 import { API_URL } from '../config';
+import '../styles/account.css';
 
 export default function Login({ user, onLogin }) {
   const navigate = useNavigate();
+  // A page that sent the visitor here to sign in says where to go back to.
+  const from = useLocation().state?.from;
+  const { notify } = useFeedback();
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [toast, setToast] = useState('');
+  const [problem, setProblem] = useState('');
   const [loading, setLoading] = useState(false);
 
   // Already logged in
   if (user) {
     return (
-      <div className="page" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '70vh' }}>
-        <div className="card" style={{ padding: 36, width: 400, maxWidth: '100%', cursor: 'default', textAlign: 'center' }}>
-          <div style={{ fontSize: 40, marginBottom: 12 }}>👋</div>
-          <h2 style={{ fontWeight: 800, fontSize: 22, marginBottom: 6 }}>Hi, {user.name}!</h2>
-          <p style={{ color: '#7a6a5a', fontSize: 14, marginBottom: 20 }}>{user.email}</p>
-          <button
-            className="btn btn-primary"
-            onClick={() => navigate('/spaces')}
-            style={{ padding: '12px 28px', fontSize: 15 }}
-          >
-            Browse Spaces
-          </button>
+      <AuthFrame title={`Hello, ${user.name}`} note={`You are signed in as ${user.email}.`}>
+        <div className="actions">
+          <Link className="btn btn--solid" to="/spaces">Find a room</Link>
+          <Link className="btn" to="/bookings">My bookings</Link>
         </div>
-      </div>
+      </AuthFrame>
     );
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
+    setProblem('');
 
     try {
       if (isRegister) {
@@ -45,9 +44,9 @@ export default function Login({ user, onLogin }) {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Registration failed');
-        setToast(data.verificationMailSent
-          ? 'Account created! We mailed you a link to confirm your address. Please sign in.'
-          : 'Account created! Please sign in.');
+        notify(data.verificationMailSent
+          ? 'Account created. We mailed you a link to confirm your address. Please sign in.'
+          : 'Account created. Please sign in.', 'good');
         setIsRegister(false);
         setName('');
       } else {
@@ -59,85 +58,63 @@ export default function Login({ user, onLogin }) {
           userId: data.userId, name: data.name, email: data.email, role: data.role,
           emailVerified: data.emailVerified, emailVerification: data.emailVerification,
         });
-        navigate('/');
+        navigate(typeof from === 'string' && from.startsWith('/') ? from : '/');
       }
     } catch (err) {
-      setToast(err.message);
+      setProblem(err.message);
     } finally {
       setLoading(false);
-      setTimeout(() => setToast(''), 3000);
     }
   };
 
-  return (
-    <div className="page" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '70vh' }}>
-      <div className="card" style={{ padding: 36, width: 400, maxWidth: '100%', cursor: 'default' }}>
-        <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div style={{ fontSize: 40, marginBottom: 8 }}>{isRegister ? '👋' : '🔐'}</div>
-          <h2 style={{ fontWeight: 800, fontSize: 24 }}>
-            {isRegister ? 'Create Account' : 'Welcome Back'}
-          </h2>
-          <p style={{ color: '#7a6a5a', fontSize: 14 }}>
-            {isRegister ? 'Join SpaceBook today' : 'Sign in to your account'}
-          </p>
-        </div>
+  const switchMode = () => {
+    setIsRegister(!isRegister);
+    setProblem('');
+  };
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {isRegister && (
-            <input
-              className="input"
-              type="text"
-              placeholder="Full Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          )}
-          <input
-            className="input"
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
+  return (
+    <AuthFrame
+      title={isRegister ? 'New here' : 'Sign in'}
+      note={isRegister ? 'An account lets you book rooms and join waitlists.' : 'To book a room, join a waitlist or check in.'}
+    >
+      <form className="form" onSubmit={handleSubmit}>
+        {isRegister && (
+          <label className="field">
+            <span className="field__label">Name</span>
+            <input className="input" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required />
+          </label>
+        )}
+        <label className="field">
+          <span className="field__label">Email</span>
+          <input className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span className="field__label">Password</span>
           <input
             className="input"
             type="password"
-            placeholder={isRegister ? 'Password (at least 8 characters)' : 'Password'}
+            autoComplete={isRegister ? 'new-password' : 'current-password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             minLength={isRegister ? 8 : undefined}
             required
           />
-          <button
-            className="btn btn-primary"
-            type="submit"
-            disabled={loading}
-            style={{ padding: 14, fontSize: 16, marginTop: 4, opacity: loading ? 0.6 : 1 }}
-          >
-            {loading ? 'Please wait...' : isRegister ? 'Sign Up' : 'Sign In'}
-          </button>
-        </form>
+          {isRegister && <span className="field__hint">At least 8 characters.</span>}
+        </label>
+        {problem && <p className="form__error" role="alert">{problem}</p>}
+        <button className="btn btn--solid btn--wide" type="submit" disabled={loading}>
+          {loading ? 'One moment…' : isRegister ? 'Create the account' : 'Sign in'}
+        </button>
+      </form>
 
-        {!isRegister && (
-          <p style={{ textAlign: 'center', marginTop: 14, fontSize: 14 }}>
-            <Link to="/forgot-password" style={{ color: '#d4713b', fontWeight: 700 }}>Forgot password?</Link>
-          </p>
-        )}
+      {!isRegister && <p><Link className="link" to="/forgot-password">Forgot password?</Link></p>}
 
-        <p style={{ textAlign: 'center', marginTop: 20, fontSize: 14, color: '#7a6a5a' }}>
-          {isRegister ? 'Already have an account?' : "Don't have an account?"}{' '}
-          <button
-            onClick={() => setIsRegister(!isRegister)}
-            style={{ background: 'none', color: '#d4713b', fontWeight: 700, fontSize: 14, padding: 0 }}
-          >
-            {isRegister ? 'Sign In' : 'Sign Up'}
-          </button>
-        </p>
-      </div>
-
-      {toast && <div className="toast">{toast}</div>}
-    </div>
+      <p className="auth__switch">
+        {isRegister ? 'Already have an account?' : 'No account yet?'}{' '}
+        <button type="button" className="text-btn" onClick={switchMode}>
+          {isRegister ? 'Sign in' : 'Create one'}
+        </button>
+      </p>
+    </AuthFrame>
   );
 }

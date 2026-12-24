@@ -581,8 +581,9 @@ The page was also opened in Chrome at the deployed address. It rendered with its
 pictures; a script element inserted into it did not run and a `fetch` to another site was
 blocked, both by the policy; `document.cookie` was empty after signing in on the local build of
 the same code, and `localStorage` held the user's name and nothing else. The first look found
-one thing the policy broke: the stock picture for rooms without a photo comes from another
-host, which is now named in the policy for images only.
+one thing the policy broke: the stock picture for rooms without a photo was a link to another
+site. The stock pictures are now files of the frontend, and the policy names no third party
+for images.
 
 The other checks ran again in the same deployment and gave the outcomes in the table above
 (401s and 403s as before, 20 of 20 slots with one winner, 10 of 10 idempotent, the limits held,
@@ -601,6 +602,33 @@ account, not the change:
 
 What the extra hop costs is the 40 ms in the last row of the table, from one laptop: the request
 goes to CloudFront and from there to API Gateway instead of to API Gateway directly.
+
+### Real mail, and a person in a browser
+
+The same day the stack was deployed again with a sender (`-c mailFrom=...`, which also turns on
+the requirement of a confirmed address). The account's mail service was in its sandbox, so one
+address verified there served as the sender and as the only possible recipient, and its owner
+did the parts that need a person.
+
+| Step | What happened |
+|---|---|
+| Register that address through the site | 201, `verificationMailSent: true`; the mail service accepted the message |
+| The mail | arrived; its owner found it about a quarter of an hour after it was sent (where in the mailbox was not recorded) |
+| Open the link in it | the deployed page loaded at `/verify-email`, the API answered 200, the account was confirmed and the stored hash was gone |
+| Open the same link again, five seconds later | `400 INVALID_LINK` |
+| Ask for a reset link | 202 |
+| Open that link, choose a new password | 200; the account's token version went from 0 to 1 |
+| Sign in on the site with the new password, in Chrome | signed in; `document.cookie` empty, `localStorage` holding the name and nothing else |
+| As that person: create a room, book a slot, see it under My Bookings, cancel it | each worked on the deployed site |
+| Register an address the sandbox will not deliver to | 201, `verificationMailSent: false`; the log line says `MessageRejected` and names no recipient |
+| That account: sign in, read, book, ask for the mail again | 200, 200, `403 EMAIL_NOT_VERIFIED`, `503 MAIL_UNAVAILABLE` |
+| Reset requests on warm functions: six for unknown addresses, one for the known one with a real mail sent | 1.08 to 1.17 s, and 1.12 s |
+
+Two things the table should not be read as. The rooms, the booking and the cancellation were
+done with the pages' own controls, but pressed by a script in the page, not by a hand on a
+mouse. And the first reset request, which met a function that had not run yet, took 2.7 s: the
+one-second floor hides the difference between a known and an unknown address only once the
+functions are warm.
 
 ## Limits
 
@@ -623,9 +651,8 @@ goes to CloudFront and from there to API Gateway instead of to API Gateway direc
   through the distribution, so rules added there (a firewall, say) would not cover it.
 * **The session cookie has only been used in Chrome.** On a development machine it relies on
   the browser accepting a cookie over plain http for `localhost`; Safari was not tried.
-* **The stock picture for rooms without a photo is fetched from a third party**
-  (`images.unsplash.com`), which therefore sees each visitor's address. Bundling the pictures
-  would remove both that and the one exception in the image rule of the policy.
+* **The fonts are still fetched from a third party** (Google Fonts), which therefore sees each
+  visitor's address; it is the one other host the policy lets the pages load from.
 * **Tokens last eight hours and are not refreshed**, and revocation takes up to the authorizer's
   cache period. That includes a password reset: a stolen session survives it by up to five
   minutes.
@@ -635,12 +662,10 @@ goes to CloudFront and from there to API Gateway instead of to API Gateway direc
 
 On recovery, confirmation and origins:
 
-* **None of it has been run on AWS.** The earlier work was deployed and measured; this was not.
-  Amazon SES was never called: the tests use a stand-in. The IAM statement that lets four
-  functions send from one address, the preflight answers and the gateway responses with a
-  configured origin were read in the synthesized template, not observed against API Gateway or
-  from a browser. The new pages were tested as rendered components and the local server over
-  HTTP; they were not clicked through in a browser.
+* **Mail was sent to one address, from that same address.** That is all a sandboxed mail
+  account allows. The sender was a free-mail address, which the mail service may send from but
+  can not sign for, so receiving servers have reason to distrust the message; a deployment for
+  other people needs a domain of its own.
 * **A new SES account is in the sandbox**: it delivers only to addresses that were verified in
   SES by hand, 200 a day. Until production access is granted, the confirmation mail of an
   ordinary user is refused (the account is created, unconfirmed, and the log says so), and

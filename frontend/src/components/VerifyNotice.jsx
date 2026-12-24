@@ -27,37 +27,20 @@ export default function VerifyNotice({ user, onConfirmed }) {
   };
 
   return (
-    <div
-      role="status"
-      style={{
-        background: 'rgba(212,113,59,0.1)',
-        color: '#5a4a3a',
-        fontSize: 14,
-        padding: '10px 20px',
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 12,
-      }}
-    >
+    <div role="status" className="notice-strip">
       <span>
         {kind === 'required'
           ? `Confirm your email address to book: open the link we sent to ${user.email}.`
           : `Your email address is not confirmed yet: open the link we sent to ${user.email}.`}
       </span>
       {state === 'sent' ? (
-        <span style={{ fontWeight: 700 }}>Sent. The earlier link no longer works.</span>
+        <strong>Sent. The earlier link no longer works.</strong>
       ) : (
-        <button
-          onClick={sendAgain}
-          disabled={state === 'sending'}
-          style={{ background: 'none', color: '#d4713b', fontWeight: 700, fontSize: 14, padding: 0 }}
-        >
-          {state === 'sending' ? 'Sending...' : 'Send it again'}
+        <button type="button" className="text-btn" onClick={sendAgain} disabled={state === 'sending'}>
+          {state === 'sending' ? 'Sending…' : 'Send it again'}
         </button>
       )}
-      {state === 'failed' && <span style={{ color: '#e24b4a' }}>{message}</span>}
+      {state === 'failed' && <span className="notice-strip__problem">{message}</span>}
     </div>
   );
 }

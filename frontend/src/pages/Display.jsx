@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { API_URL } from '../config';
 import { CODE_SECONDS, codeFor, keyFromText, stepAt } from '../checkinCode';
+import '../styles/display.css';
 
 // The screen by a room's door. It is set up once by opening /display/<spaceId>#<key> (the link
 // the space's owner gets); after that it computes the code from the key and the clock and needs
@@ -51,36 +52,41 @@ export default function Display() {
     return () => clearInterval(timer);
   }, [keyText]);
 
-  const page = {
-    minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-    background: '#2b2118', color: '#fdf6ee', textAlign: 'center', padding: 24,
-  };
-
   if (!code) {
     return (
-      <div style={page}>
-        <h1 style={{ fontSize: 28, fontWeight: 800, marginBottom: 12 }}>This display is not set up</h1>
-        <p style={{ color: '#c9b8a4', maxWidth: 460 }}>
-          Open the display link from the space&apos;s page (Check-in code, Set up display) on this screen.
+      <main className="doorsign doorsign--off">
+        <p className="doorsign__brand display">SpaceBook</p>
+        <h1 className="doorsign__room display">This display is not set up</h1>
+        <p className="doorsign__how">
+          Open the display link from the room&apos;s page (Check-in code, Set up display) on this screen.
         </p>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div style={page}>
-      <p style={{ fontSize: 22, color: '#c9b8a4', marginBottom: 8 }}>{name || 'Check in'}</p>
-      <p style={{ fontSize: 18, color: '#c9b8a4', marginBottom: 28 }}>Enter this code in SpaceBook to check in</p>
-      <div style={{ fontSize: 'min(22vw, 200px)', fontWeight: 800, letterSpacing: '0.08em', fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
-        {code.slice(0, 3)} {code.slice(3)}
-      </div>
-      <div style={{ width: 'min(70vw, 520px)', height: 8, borderRadius: 4, background: '#4a3a2c', marginTop: 36, overflow: 'hidden' }}>
-        <div style={{
-          width: `${(secondsLeft / CODE_SECONDS) * 100}%`, height: '100%', background: '#e8a065',
-          transition: 'width 0.5s linear',
-        }} />
-      </div>
-      <p style={{ fontSize: 14, color: '#8f7d6a', marginTop: 12 }}>New code in {secondsLeft}s</p>
-    </div>
+    <main className="doorsign">
+      <header className="doorsign__head">
+        <p className="doorsign__label">Room</p>
+        <h1 className="doorsign__room display">{name || 'Check in'}</h1>
+      </header>
+      <section className="doorsign__code" aria-label={`Check-in code ${code.split('').join(' ')}`}>
+        <p className="doorsign__label">Check-in code</p>
+        {/* Each new code turns its tiles over. */}
+        <div className="doorsign__digits" key={code} aria-hidden="true">
+          {code.split('').map((digit, index) => (
+            <span key={index} className="doorsign__digit num" style={{ animationDelay: `${index * 45}ms` }}>{digit}</span>
+          ))}
+        </div>
+        <div className="doorsign__drain" aria-hidden="true">
+          <div className="doorsign__left" style={{ width: `${(secondsLeft / CODE_SECONDS) * 100}%` }} />
+        </div>
+        <p className="doorsign__next">New code in <span className="num">{secondsLeft}</span> s</p>
+      </section>
+      <footer className="doorsign__foot">
+        <span className="display">SpaceBook</span>
+        <span>Type this code under My bookings to check in</span>
+      </footer>
+    </main>
   );
 }

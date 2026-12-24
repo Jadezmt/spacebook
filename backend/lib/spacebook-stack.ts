@@ -998,9 +998,8 @@ export class SpacebookStack extends cdk.Stack {
     // (only scripts from this address, none inline) and from sending what it sees elsewhere.
     // Photos are read from, and uploaded straight to, the photo bucket. The bucket is named by
     // its text, not by reference: it lists this site among its allowed origins, and the two
-    // would depend on each other. A room without a photo of its own is shown with a stock
-    // picture that the frontend links to at images.unsplash.com, so images (only images) may
-    // also come from there.
+    // would depend on each other. A room without a photo of its own is shown with one of the
+    // stock pictures built into the frontend, so no other host is involved.
     const photoHosts = [
       `https://${photosBucketName}.s3.${this.region}.${this.urlSuffix}`,
       `https://${photosBucketName}.s3.${this.urlSuffix}`,
@@ -1010,7 +1009,7 @@ export class SpacebookStack extends cdk.Stack {
       "script-src 'self'",
       "style-src 'self' https://fonts.googleapis.com",
       'font-src https://fonts.gstatic.com',
-      `img-src 'self' data: blob: ${photoHosts} https://images.unsplash.com`,
+      `img-src 'self' data: blob: ${photoHosts}`,
       `connect-src 'self' ${photoHosts}`,
       "object-src 'none'",
       "base-uri 'self'",

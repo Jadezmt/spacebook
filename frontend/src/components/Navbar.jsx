@@ -1,71 +1,41 @@
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
+
+const linkClass = ({ isActive }) => `nav__link ${isActive ? 'is-here' : ''}`;
 
 export default function Navbar({ user, onLogout, notificationCount = 0 }) {
   return (
-    <nav className="navbar">
-      <NavLink to="/" className="navbar-brand">SpaceBook</NavLink>
-      <div className="navbar-links">
-        <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} end>
-          Home
-        </NavLink>
-        <NavLink to="/spaces" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-          Spaces
-        </NavLink>
-        <NavLink to="/bookings" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} style={{ position: 'relative' }}>
-          My Bookings
-          {notificationCount > 0 && (
-            <span style={{
-              position: 'absolute',
-              top: -4,
-              right: -10,
-              width: 18,
-              height: 18,
-              borderRadius: '50%',
-              background: '#e24b4a',
-              color: '#fff',
-              fontSize: 10,
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              lineHeight: 1,
-            }}>
-              {notificationCount}
-            </span>
+    <header className="nav">
+      <div className="nav__inner">
+        <Link to="/" className="nav__brand" aria-label="SpaceBook, home">
+          <span className="nav__plate" aria-hidden="true"><i /><i /><i /></span>
+          <span className="display">SpaceBook</span>
+        </Link>
+        <nav className="nav__links" aria-label="Main">
+          <NavLink to="/" className={linkClass} end>Now</NavLink>
+          <NavLink to="/spaces" className={linkClass}>Rooms</NavLink>
+          <NavLink to="/bookings" className={linkClass}>
+            My bookings
+            {notificationCount > 0 && (
+              <span className="nav__count num" aria-label={`${notificationCount} waiting for you`}>
+                {notificationCount}
+              </span>
+            )}
+          </NavLink>
+          {user && user.role === 'admin' && (
+            <NavLink to="/analytics" className={linkClass}>Analytics</NavLink>
           )}
-        </NavLink>
-        {user && user.role === 'admin' && (
-          <NavLink to="/analytics" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-            Analytics
-          </NavLink>
-        )}
-        {user ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <NavLink to="/profile" style={{
-              fontSize: 13,
-              fontWeight: 700,
-              color: '#d4713b',
-              padding: '6px 12px',
-              background: 'rgba(212,113,59,0.1)',
-              borderRadius: 16,
-              textDecoration: 'none',
-            }}>
-              Hi, {user.name}
-            </NavLink>
-            <button
-              onClick={onLogout}
-              className="nav-link"
-              style={{ fontSize: 13 }}
-            >
-              Logout
-            </button>
-          </div>
-        ) : (
-          <NavLink to="/login" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-            Login
-          </NavLink>
-        )}
+        </nav>
+        <div className="nav__account">
+          {user ? (
+            <>
+              <NavLink to="/profile" className={linkClass} title="Your profile">{user.name}</NavLink>
+              <button type="button" className="nav__link" onClick={onLogout}>Sign out</button>
+            </>
+          ) : (
+            <NavLink to="/login" className={linkClass}>Sign in</NavLink>
+          )}
+        </div>
       </div>
-    </nav>
+    </header>
   );
 }

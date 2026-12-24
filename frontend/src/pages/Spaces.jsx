@@ -1,293 +1,305 @@
-import { useState, useEffect } from 'react';
-import SpaceCard from '../components/SpaceCard';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../api';
+import { roomsFreeAt } from '../availability';
+import Dialog from '../components/Dialog';
+import Icon from '../components/Icon';
+import RoomCard from '../components/RoomCard';
+import RoomForm from '../components/RoomForm';
+import Skeleton from '../components/Skeleton';
+import { useFeedback } from '../components/feedbackContext';
+import useNow from '../hooks/useNow';
+import {
+  NO_FILTERS, ROOM_TYPES, SEAT_STEPS, SORTS, activeFilterCount, amenitiesOf, filterRooms, readFilters,
+  sortRooms, writeFilters,
+} from '../roomFilters';
+import { canManage, createRoom, deleteRoom } from '../roomRequests';
+import { firstOpenDay, heldTimes, upcomingSlot } from '../slots';
+import { dayLabel, venueNow } from '../venueClock';
+import '../styles/rooms.css';
 
-const types = ['All', 'Study Room', 'Meeting Room', 'Gym Slot'];
-const amenityOptions = ['Wi-Fi', 'Whiteboard', 'Projector', 'Power Outlets', 'Video Conferencing', 'Sound System', 'AC', 'Standing Desks', 'Dual Monitors', 'Mirrors', 'Yoga Mats', 'Free Weights', 'Treadmills', 'Lockers', 'Towels', 'Catering Available', 'Outdoor Seating'];
+const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const pause = (milliseconds) => new Promise((resolve) => { setTimeout(resolve, milliseconds); });
 
 export default function Spaces({ user }) {
-  const [spaces, setSpaces] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('All');
-  const [search, setSearch] = useState('');
-  const [showAdd, setShowAdd] = useState(false);
-  const [toast, setToast] = useState('');
+  const navigate = useNavigate();
+  const { notify, confirm } = useFeedback();
+  const [params, setParams] = useSearchParams();
+  const [rooms, setRooms] = useState(null);          // null while the first answer is on its way
+  const [failed, setFailed] = useState(false);
+  const [bookings, setBookings] = useState([]);
+  const [adding, setAdding] = useState(false);
+  const [spot, setSpot] = useState('');              // the room "Surprise me" is on
+  const [picking, setPicking] = useState(false);
+  // The amenity choices are folded away until asked for, unless the address already uses them.
+  const [moreOpen, setMoreOpen] = useState(() => readFilters(params).amenities.length > 0);
+  const alive = useRef(true);
+  const instant = useNow(30000);
+  const clock = useMemo(() => venueNow(instant), [instant]);
+  const userId = user?.userId;
 
-  // Add space form state
-  const [form, setForm] = useState({
-    name: '',
-    type: 'Study Room',
-    capacity: 4,
-    description: '',
-    amenities: [],
-  });
-  const [imageFile, setImageFile] = useState(null);
-  const [imagePreview, setImagePreview] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const filters = useMemo(() => readFilters(params), [params]);
+  // The filters live in the address, so a filtered list can be bookmarked, shared and come
+  // back to. Typing replaces the entry instead of adding one for every letter.
+  const change = (changes) => setParams(writeFilters({ ...filters, ...changes }), { replace: true });
 
-  const fetchSpaces = async () => {
-    try {
-      const res = await apiFetch(`/spaces`);
-      const data = await res.json();
-      setSpaces(data.spaces || []);
-    } catch (err) {
-      console.error('Failed to fetch spaces:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Counted up to read the list again after a room was added or deleted.
+  const [round, setRound] = useState(0);
+  const loadRooms = () => setRound((count) => count + 1);
 
   useEffect(() => {
-    fetchSpaces();
+    let current = true;
+    apiFetch('/spaces')
+      .then((res) => res.json())
+      .then((data) => {
+        if (!current) return;
+        setRooms(data.spaces || []);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (!current) return;
+        setFailed(true);
+        setRooms((before) => before || []);
+      });
+    return () => { current = false; };
+  }, [round]);
+
+  // Whether this page is still on screen, for work that goes on after a wait.
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
   }, []);
 
-  const filtered = spaces.filter((s) => {
-    const matchType = filter === 'All' || s.type === filter;
-    const matchSearch = (s.name || '').toLowerCase().includes(search.toLowerCase());
-    return matchType && matchSearch;
+  // The viewer's own bookings, to draw their slots as theirs on the cards.
+  useEffect(() => {
+    if (!userId) return undefined;
+    let current = true;
+    apiFetch('/bookings')
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((data) => { if (current) setBookings(data.bookings || []); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [userId]);
+
+  const shown = useMemo(() => sortRooms(filterRooms(rooms || [], filters), filters.sort), [rooms, filters]);
+  const amenityChoices = useMemo(() => amenitiesOf(rooms || []), [rooms]);
+  const narrowed = activeFilterCount(filters);
+  const day = firstOpenDay(clock);
+  const back = params.toString() ? `?${params.toString()}` : '';
+
+  const toggleAmenity = (name) => change({
+    amenities: filters.amenities.includes(name)
+      ? filters.amenities.filter((other) => other !== name)
+      : [...filters.amenities, name],
   });
 
-  const handleDelete = async (spaceId, spaceName) => {
-    if (!window.confirm(`Delete "${spaceName}"?`)) return;
-    try {
-      const res = await apiFetch(`/spaces/${spaceId}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to delete space');
-      setToast(`"${spaceName}" deleted.`);
-      fetchSpaces();
-    } catch (err) {
-      setToast(err.message);
-    }
-    setTimeout(() => setToast(''), 3000);
-  };
-
-  const toggleAmenity = (amenity) => {
-    setForm((prev) => ({
-      ...prev,
-      amenities: prev.amenities.includes(amenity)
-        ? prev.amenities.filter((a) => a !== amenity)
-        : [...prev.amenities, amenity],
-    }));
-  };
-
-  const handleImageSelect = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      setImageFile(file);
-      setImagePreview(URL.createObjectURL(file));
-    }
-  };
-
-  const handleAddSpace = async (e) => {
-    e.preventDefault();
-    if (!form.name.trim() || !form.type) return;
-    setSubmitting(true);
-
-    try {
-      // 1. Create the space
-      const res = await apiFetch(`/spaces`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: form.name,
-          type: form.type,
-          capacity: Number(form.capacity),
-          description: form.description,
-          photoUrl: '',
-          amenities: form.amenities,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to create space');
-
-      // 2. If image selected, upload to S3
-      if (imageFile) {
-        const contentType = imageFile.type || 'image/jpeg';
-        const uploadRes = await apiFetch(`/spaces/${data.spaceId}/upload-url?contentType=${encodeURIComponent(contentType)}`
-        );
-        const uploadData = await uploadRes.json();
-        if (!uploadRes.ok) throw new Error('Failed to get upload URL');
-
-        const s3Res = await fetch(uploadData.uploadUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': contentType },
-          body: imageFile,
-        });
-        if (!s3Res.ok) throw new Error(`S3 upload failed: ${s3Res.status}`);
-
-        // 3. Update space with the S3 photo key
-        await apiFetch(`/spaces/${data.spaceId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ photoUrl: uploadData.photoKey }),
-        });
+  // Pick one of the listed rooms that is free in the next slot and open it with that slot
+  // chosen. The highlight runs over a few of the free rooms first, then stops on the pick.
+  const surprise = async () => {
+    if (picking || !shown.length) return;
+    setPicking(true);
+    const slot = upcomingSlot(clock);
+    const answers = {};
+    await Promise.all(shown.map(async (room) => {
+      try {
+        const res = await apiFetch(`/spaces/${room.spaceId}/availability?date=${slot.date}`);
+        if (res.ok) answers[room.spaceId] = await res.json();
+      } catch {
+        /* a room that did not answer is not offered */
       }
-
-      setToast(`"${data.name}" created successfully!`);
-      setShowAdd(false);
-      setForm({ name: '', type: 'Study Room', capacity: 4, description: '', amenities: [] });
-      setImageFile(null);
-      setImagePreview('');
-      fetchSpaces();
-    } catch (err) {
-      setToast(err.message);
-    } finally {
-      setSubmitting(false);
-      setTimeout(() => setToast(''), 3000);
+    }));
+    const free = roomsFreeAt(shown, answers, slot.time);
+    if (!alive.current) return;
+    if (!free.length) {
+      notify(`None of ${narrowed ? 'these rooms' : 'the rooms'} is free at ${slot.time} ${dayLabel(slot.date, clock.date).toLowerCase()}.`, 'bad');
+      setPicking(false);
+      return;
     }
+    const pick = free[Math.floor(Math.random() * free.length)];
+    if (!still() && free.length > 1) {
+      for (let pass = 0; pass < 8; pass += 1) {
+        setSpot(free[pass % free.length].spaceId);
+        await pause(70 + pass * 18);
+        if (!alive.current) return;
+      }
+    }
+    setSpot(pick.spaceId);
+    await pause(still() ? 0 : 450);
+    if (!alive.current) return;
+    navigate(`/spaces/${pick.spaceId}?date=${slot.date}&time=${slot.time}`, { state: { back } });
+  };
+
+  const remove = async (room) => {
+    const sure = await confirm({
+      title: 'Delete this room?',
+      body: `${room.name} will be removed from the list. This can not be undone.`,
+      action: 'Delete it',
+      danger: true,
+    });
+    if (!sure) return;
+    try {
+      await deleteRoom(room.spaceId);
+      notify(`${room.name} was deleted.`, 'good');
+      loadRooms();
+    } catch (err) {
+      notify(err.message, 'bad');
+    }
+  };
+
+  const add = async (form, file) => {
+    const { room, photoProblem } = await createRoom(form, file);
+    setAdding(false);
+    if (photoProblem) notify(`${room.name} was added, but its photo could not be stored (${photoProblem}). Try again from Edit.`, 'bad');
+    else notify(`${room.name} was added.`, 'good');
+    loadRooms();
   };
 
   return (
-    <div className="page">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 4 }}>
-        <h1 className="section-title" style={{ marginBottom: 0 }}>All Spaces</h1>
-        <button className="btn btn-primary" onClick={() => setShowAdd(true)} style={{ fontSize: 13 }}>
-          + Add Space
-        </button>
-      </div>
-      <p className="section-subtitle"><span>Find and book the space that fits your needs</span></p>
-
-      {/* Filters */}
-      <div style={{ display: 'flex', gap: 12, marginBottom: 28, flexWrap: 'wrap', alignItems: 'center' }}>
-        <input
-          className="input"
-          placeholder="Search spaces..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ flex: '1 1 200px' }}
-        />
-        <div style={{ display: 'flex', gap: 6 }}>
-          {types.map((t) => (
-            <button
-              key={t}
-              className={`btn ${filter === t ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setFilter(t)}
-              style={{ fontSize: 13, padding: '8px 16px' }}
-            >
-              {t}
+    <main className="page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title display">Rooms</h1>
+          <p className="page-note">Every room, with how its day looks {day === clock.date ? 'today' : 'tomorrow'}.</p>
+        </div>
+        <div className="actions">
+          <button type="button" className="btn" onClick={surprise} disabled={picking || !shown.length}>
+            <Icon name="shuffle" /> {picking ? 'Picking…' : 'Surprise me'}
+          </button>
+          {user && (
+            <button type="button" className="btn btn--solid" onClick={() => setAdding(true)}>
+              <Icon name="plus" /> Add a room
             </button>
+          )}
+        </div>
+      </div>
+
+      <section className="finder" aria-label="Find a room">
+        <div className="finder__row">
+          <label className="finder__search">
+            <span className="visually-hidden">Search rooms</span>
+            <Icon name="search" />
+            <input
+              className="input"
+              type="search"
+              placeholder="Search by name or description"
+              value={filters.q}
+              onChange={(event) => change({ q: event.target.value })}
+            />
+          </label>
+          <div className="toggles toggles--joined" role="group" aria-label="Type of room">
+            <button type="button" className="toggle" aria-pressed={!filters.type} onClick={() => change({ type: '' })}>All</button>
+            {ROOM_TYPES.map((entry) => (
+              <button
+                key={entry.slug}
+                type="button"
+                className="toggle"
+                aria-pressed={filters.type === entry.slug}
+                onClick={() => change({ type: filters.type === entry.slug ? '' : entry.slug })}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+          <label className="finder__pick">
+            <span className="label">Seats</span>
+            <select className="input" value={filters.seats} onChange={(event) => change({ seats: Number(event.target.value) })}>
+              {[...new Set([...SEAT_STEPS, filters.seats])].sort((a, b) => a - b).map((seats) => (
+                <option key={seats} value={seats}>{seats ? `${seats} or more` : 'Any'}</option>
+              ))}
+            </select>
+          </label>
+          <label className="finder__pick">
+            <span className="label">Order</span>
+            <select className="input" value={filters.sort} onChange={(event) => change({ sort: event.target.value })}>
+              {SORTS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+            </select>
+          </label>
+        </div>
+        {amenityChoices.length > 0 && (
+          <details className="finder__more" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
+            <summary>
+              <Icon name="filter" size={16} />
+              Amenities{filters.amenities.length > 0 && <span className="num"> ({filters.amenities.length})</span>}
+            </summary>
+            <div className="toggles" role="group" aria-label="Amenities the room must have">
+              {amenityChoices.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className="toggle"
+                  aria-pressed={filters.amenities.includes(name)}
+                  onClick={() => toggleAmenity(name)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
+        <div className="finder__status">
+          <p role="status">
+            {rooms === null
+              ? 'Loading the rooms…'
+              : <><span className="num">{shown.length}</span> of <span className="num">{rooms.length}</span> rooms</>}
+          </p>
+          {narrowed > 0 && (
+            <button type="button" className="text-btn" onClick={() => setParams(writeFilters({ ...NO_FILTERS, sort: filters.sort }), { replace: true })}>
+              Clear {narrowed === 1 ? 'the filter' : `${narrowed} filters`}
+            </button>
+          )}
+        </div>
+      </section>
+
+      {rooms === null ? (
+        <div className="rooms-grid" aria-busy="true">
+          {[0, 1, 2].map((index) => (
+            <div key={index} className="roomcard roomcard--loading">
+              <Skeleton className="roomcard__photo-loading" />
+              <div className="roomcard__body">
+                <Skeleton width="40%" height={12} />
+                <Skeleton width="80%" height={34} />
+                <Skeleton lines={2} />
+              </div>
+            </div>
           ))}
         </div>
-      </div>
-
-      {/* Grid */}
-      {loading ? (
-        <div className="empty-state">
-          <p>Loading spaces...</p>
-        </div>
-      ) : filtered.length > 0 ? (
-        <div className="spaces-grid">
-          {filtered.map((s) => (
-            <SpaceCard key={s.spaceId || s.id} space={s} user={user} onDelete={handleDelete} />
+      ) : shown.length > 0 ? (
+        <div className="rooms-grid">
+          {shown.map((room) => (
+            <RoomCard
+              key={room.spaceId}
+              room={room}
+              clock={clock}
+              mine={heldTimes(bookings, room.spaceId, day)}
+              back={back}
+              spot={spot === room.spaceId}
+              manage={canManage(user, room) ? { onDelete: remove } : null}
+            />
           ))}
         </div>
       ) : (
-        <div className="empty-state">
-          <div className="emoji">🔍</div>
-          <p>No spaces found. Be the first to add one!</p>
+        <div className="empty">
+          <h2 className="empty__title display">{failed ? 'The rooms could not be loaded' : rooms.length ? 'No room matches' : 'No rooms yet'}</h2>
+          {failed ? (
+            <p><button type="button" className="text-btn" onClick={loadRooms}>Try again</button></p>
+          ) : rooms.length ? (
+            <p>
+              Nothing fits all of that.{' '}
+              <button type="button" className="text-btn" onClick={() => setParams(writeFilters({ ...NO_FILTERS, sort: filters.sort }), { replace: true })}>
+                Clear the filters
+              </button>
+            </p>
+          ) : (
+            <p>{user ? 'Add the first one with the button above.' : 'Sign in to add the first one.'}</p>
+          )}
         </div>
       )}
 
-      {/* Add Space Modal */}
-      {showAdd && (
-        <div className="modal-overlay" onClick={() => setShowAdd(false)}>
-          <div className="modal" style={{ maxWidth: 520, maxHeight: '85vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ fontWeight: 800, fontSize: 20, marginBottom: 16, textAlign: 'center' }}>Add New Space</h3>
-            <form onSubmit={handleAddSpace} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <input
-                className="input"
-                placeholder="Space Name"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                required
-              />
-              <select
-                className="input"
-                value={form.type}
-                onChange={(e) => setForm({ ...form, type: e.target.value })}
-              >
-                <option value="Study Room">Study Room</option>
-                <option value="Meeting Room">Meeting Room</option>
-                <option value="Gym Slot">Gym Slot</option>
-              </select>
-              <div>
-                <label style={{ fontSize: 12, color: '#7a6a5a', marginBottom: 4, display: 'block' }}>Capacity</label>
-                <input
-                  className="input"
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={form.capacity}
-                  onChange={(e) => setForm({ ...form, capacity: e.target.value })}
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: 12, color: '#7a6a5a', marginBottom: 4, display: 'block' }}>Photo (optional)</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageSelect}
-                  style={{ fontSize: 13, color: '#5a4a3a' }}
-                />
-                {imagePreview && (
-                  <img
-                    src={imagePreview}
-                    alt="Preview"
-                    style={{ width: '100%', height: 120, objectFit: 'cover', borderRadius: 10, marginTop: 8 }}
-                  />
-                )}
-              </div>
-              <textarea
-                className="input"
-                placeholder="Description"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                rows={3}
-                style={{ resize: 'vertical' }}
-              />
-              <div>
-                <label style={{ fontSize: 12, color: '#7a6a5a', marginBottom: 6, display: 'block' }}>Amenities</label>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {amenityOptions.map((a) => (
-                    <button
-                      key={a}
-                      type="button"
-                      onClick={() => toggleAmenity(a)}
-                      className="btn"
-                      style={{
-                        fontSize: 11,
-                        padding: '4px 10px',
-                        borderRadius: 12,
-                        background: form.amenities.includes(a)
-                          ? 'linear-gradient(135deg, #d4713b, #e8a065)'
-                          : 'rgba(212,113,59,0.08)',
-                        color: form.amenities.includes(a) ? 'white' : '#d4713b',
-                      }}
-                    >
-                      {a}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowAdd(false)} style={{ flex: 1 }}>
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ flex: 1, opacity: submitting ? 0.6 : 1 }}
-                >
-                  {submitting ? 'Creating...' : 'Create Space'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {adding && (
+        <Dialog title="Add a room" onClose={() => setAdding(false)}>
+          <RoomForm submitLabel="Add the room" busyLabel="Adding…" onSubmit={add} onCancel={() => setAdding(false)} />
+        </Dialog>
       )}
-
-      {toast && <div className="toast">{toast}</div>}
-    </div>
+    </main>
   );
 }

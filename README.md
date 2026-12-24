@@ -65,12 +65,15 @@ context and would not change, nor would the rules about who may touch what.
 ## Project Structure
 
 ```
-├── frontend/                # React frontend (Vite)
+├── frontend/                # React frontend (Vite); see frontend/README.md
 │   ├── src/
-│   │   ├── components/      # Reusable UI components
-│   │   ├── pages/           # Page components (Home, Spaces, Login, etc.)
-│   │   ├── data/            # Mock data (for fallback)
-│   │   └── config.js        # Where the API is: /api of the page's own address
+│   │   ├── pages/           # One file per screen: the board, rooms, a room's day, bookings, ...
+│   │   ├── components/      # Timeline, date strip, ticket, code boxes, dialog, icons
+│   │   ├── styles/          # Plain CSS; colours, type and spacing as custom properties in tokens.css
+│   │   ├── assets/rooms/    # Stock pictures for rooms without a photo of their own
+│   │   ├── *.js             # Logic kept out of the components and unit-tested (slots, availability,
+│   │   │                    #   filters, countdowns, the venue's clock, the API client)
+│   │   └── __tests__/
 │   └── package.json
 │
 ├── backend/                 # AWS CDK + Lambda microservices
@@ -139,6 +142,15 @@ cd frontend && npm install && npm run dev                           # the web ap
 
 Open http://localhost:5173. The dev server passes `/api` on to the local API, so the pages
 talk to their own address there as they do when deployed.
+
+### The web app
+
+The home page is a board of what is free right now; every room card shows its day in miniature;
+a room's page is a 15-day date strip over a row of half-hour cells that can be clicked or walked
+with the arrow keys; bookings are tickets with a running countdown to check-in. It uses React
+and react-router and nothing else at run time: no UI kit, no icon or animation package. The six
+stock pictures of rooms are photographs from [Unsplash](https://unsplash.com/license), kept in
+the repository so that the pages load nothing from a third party but their fonts.
 
 ## API Endpoints
 

@@ -1,0 +1,74 @@
+/* Sign-in, the pages that links in mails open, and the profile. */
+.auth {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--gap-7);
+  align-items: center;
+}
+
+.auth__photo {
+  aspect-ratio: 4 / 5;
+  max-height: 70vh;
+}
+
+.auth__panel {
+  display: grid;
+  gap: var(--gap-4);
+  max-width: 420px;
+  width: 100%;
+}
+
+.auth__title {
+  font-size: clamp(40px, 7vw, 60px);
+  padding-top: var(--gap-3);
+  border-top: 6px solid var(--ink);
+}
+
+.auth__note {
+  color: var(--ink-soft);
+}
+
+.auth__switch {
+  padding-top: var(--gap-3);
+  border-top: 1px solid var(--rule-soft);
+  color: var(--ink-soft);
+}
+
+.profile {
+  max-width: 560px;
+}
+
+.profile__group {
+  display: grid;
+  gap: var(--gap-4);
+  min-width: 0;
+}
+
+.profile__group + .profile__group {
+  padding-top: var(--gap-5);
+  border-top: 1px solid var(--rule-soft);
+}
+
+.profile__heading {
+  font-size: 24px;
+}
+
+.profile__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2) var(--gap-3);
+}
+
+@media (max-width: 760px) {
+  .auth {
+    grid-template-columns: 1fr;
+    gap: var(--gap-5);
+    align-items: start;
+  }
+
+  .auth__photo {
+    aspect-ratio: 16 / 7;
+    order: 0;
+  }
+}

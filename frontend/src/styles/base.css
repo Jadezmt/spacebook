@@ -1,0 +1,232 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 96px;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure {
+  margin: 0;
+}
+
+ul, ol {
+  padding: 0;
+  list-style: none;
+}
+
+img, svg {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* One focus ring for everything that takes the keyboard. */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Headings are set like signs: condensed capitals. */
+.display {
+  font-family: var(--font-display);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  line-height: 0.95;
+}
+
+/* Small capitals in the numeral face, for labels over things. */
+.label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* Every time, date and count: fixed-width figures so they do not jump as they tick. */
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'zero' 0;
+}
+
+.quiet {
+  color: var(--ink-soft);
+}
+
+.link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  color: var(--accent-deep);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Page frame */
+.page {
+  width: 100%;
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: var(--gap-6) var(--gap-5) var(--gap-8);
+  flex: 1;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--gap-4);
+  padding-bottom: var(--gap-4);
+  border-bottom: var(--line) solid var(--rule);
+  margin-bottom: var(--gap-5);
+}
+
+.page-title {
+  font-size: clamp(40px, 8vw, 64px);
+}
+
+.page-note {
+  margin-top: var(--gap-2);
+  color: var(--ink-soft);
+  max-width: 46ch;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap-3);
+  padding-bottom: var(--gap-2);
+  border-bottom: var(--line) solid var(--rule);
+  margin-bottom: var(--gap-4);
+}
+
+.section-title {
+  font-size: 28px;
+}
+
+.section + .section {
+  margin-top: var(--gap-7);
+}
+
+.empty {
+  padding: var(--gap-7) var(--gap-4);
+  border: var(--line) dashed var(--rule-soft);
+  border-radius: var(--radius);
+  text-align: center;
+  color: var(--ink-soft);
+}
+
+.empty__title {
+  font-size: 28px;
+  color: var(--ink);
+  margin-bottom: var(--gap-2);
+}
+
+.empty > * + * {
+  margin-top: var(--gap-3);
+}
+
+.site-foot {
+  border-top: var(--line) solid var(--rule);
+  padding: var(--gap-4) 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--gap-2) var(--gap-5);
+  font-size: 13px;
+  color: var(--ink-soft);
+  width: calc(100% - 2 * var(--gap-5));
+  max-width: calc(var(--page) - 2 * var(--gap-5));
+  margin: 0 auto;
+}
+
+@media (max-width: 560px) {
+  .page {
+    padding: var(--gap-5) var(--gap-4) var(--gap-7);
+  }
+
+  .site-foot {
+    width: calc(100% - 2 * var(--gap-4));
+  }
+}
+
+/* Nothing moves for someone who asked for stillness. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

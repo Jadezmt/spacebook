@@ -1,0 +1,148 @@
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--paper);
+  border-bottom: var(--line) solid var(--rule);
+}
+
+.nav__inner {
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 0 var(--gap-5);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: stretch;
+  gap: var(--gap-5);
+  min-height: 60px;
+}
+
+.nav__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 28px;
+}
+
+.nav__brand .display {
+  padding-top: 3px;
+}
+
+/* The mark: three half-hour cells, the middle one taken by you. */
+.nav__plate {
+  display: inline-grid;
+  grid-auto-flow: column;
+  gap: 2px;
+  padding: 5px;
+  background: var(--ink);
+  border-radius: var(--radius);
+}
+
+.nav__plate i {
+  width: 5px;
+  height: 18px;
+  background: var(--paper);
+}
+
+.nav__plate i:nth-child(2) {
+  background: var(--accent);
+  box-shadow: 0 0 0 0.5px var(--paper);
+}
+
+.nav__links,
+.nav__account {
+  display: flex;
+  align-items: stretch;
+  gap: var(--gap-1);
+}
+
+.nav__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--gap-3);
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+  border-bottom: 4px solid transparent;
+  border-top: 4px solid transparent;
+  transition: border-color var(--quick), color var(--quick);
+}
+
+.nav__link:hover {
+  border-bottom-color: var(--rule-soft);
+}
+
+.nav__link.is-here {
+  border-bottom-color: var(--ink);
+}
+
+.nav__link:focus-visible {
+  outline-offset: -3px;
+}
+
+.nav__account .nav__link {
+  color: var(--ink-soft);
+}
+
+.nav__account a.nav__link {
+  color: var(--ink);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Narrow screens: the brand and the account on one line, the pages on a second. */
+@media (max-width: 760px) {
+  .nav__inner {
+    grid-template-columns: 1fr auto;
+    padding: 0 var(--gap-4);
+    gap: 0 var(--gap-3);
+    min-height: 0;
+  }
+
+  .nav__brand {
+    font-size: 24px;
+    min-height: 48px;
+  }
+
+  .nav__account {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .nav__links {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 0 calc(var(--gap-4) * -1);
+    padding: 0 var(--gap-2);
+    border-top: 1px solid var(--rule-soft);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav__link {
+    min-height: 44px;
+    font-size: 14px;
+    padding: 0 10px;
+  }
+
+  .nav__account a.nav__link {
+    max-width: 110px;
+    display: inline-block;
+    line-height: 36px;
+  }
+}

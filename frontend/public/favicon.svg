@@ -1,4 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
-  <rect width="48" height="48" rx="12" fill="#d4713b"/>
-  <text x="24" y="34" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="26" fill="white">S</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <rect width="48" height="48" rx="6" fill="#17181a"/>
+  <rect x="9" y="12" width="6" height="24" fill="#f2efe6"/>
+  <rect x="18" y="12" width="6" height="24" fill="#2743d2"/>
+  <rect x="27" y="12" width="6" height="24" fill="#f2efe6"/>
+  <rect x="36" y="12" width="3" height="24" fill="#f2efe6" opacity=".45"/>
 </svg>

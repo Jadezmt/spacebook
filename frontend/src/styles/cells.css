@@ -1,0 +1,417 @@
+/* The day drawn as half-hour cells, small (on a card or a board) and large (to choose from),
+   and the strip of days above it. One vocabulary for both sizes:
+     free   hollow, green edge          taken  solid
+     held   amber, hatched              past   faded into the page
+     mine   solid accent                                                      */
+
+/* Small: a row to read, not to press */
+.dayrow {
+  display: grid;
+  gap: 4px;
+}
+
+.dayrow__cells {
+  display: grid;
+  grid-template-columns: repeat(20, 1fr);
+  gap: 2px;
+}
+
+.dayrow__cell {
+  height: 14px;
+  border-radius: 1px;
+  background: var(--sheet);
+  box-shadow: inset 0 0 0 1.5px var(--free);
+  transform-origin: bottom;
+  animation: cell-fill 320ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+/* A little more room between the hours than between an hour's two halves. */
+.dayrow__cell:nth-child(2n + 1):not(:first-child) {
+  margin-left: 2px;
+}
+
+.dayrow__cell--taken {
+  background: var(--taken);
+  box-shadow: none;
+}
+
+.dayrow__cell--held {
+  background: repeating-linear-gradient(135deg, var(--held) 0 2px, var(--held-tint) 2px 4px);
+  box-shadow: none;
+}
+
+.dayrow__cell--mine {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.dayrow__cell--past {
+  background: var(--paper-deep);
+  box-shadow: none;
+}
+
+.dayrow__cell--loading {
+  background: var(--paper-deep);
+  box-shadow: none;
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.dayrow__cell.is-now {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 1.5px;
+}
+
+.dayrow__hours {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--ink-faint);
+}
+
+.dayrow__hours > span {
+  visibility: hidden;
+}
+
+.dayrow__hours > span:nth-child(3n + 1) {
+  visibility: visible;
+}
+
+/* On the board the same row sits on ink. */
+.dayrow--board .dayrow__cell {
+  height: 12px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--board-free);
+}
+
+.dayrow--board .dayrow__cell--taken { background: var(--board-taken); box-shadow: none; }
+.dayrow--board .dayrow__cell--held {
+  background: repeating-linear-gradient(135deg, var(--board-held) 0 2px, transparent 2px 4px);
+  box-shadow: none;
+}
+.dayrow--board .dayrow__cell--mine { background: #8fa2ff; box-shadow: none; }
+.dayrow--board .dayrow__cell--past,
+.dayrow--board .dayrow__cell--loading { background: var(--board-rule); box-shadow: none; }
+.dayrow--board .dayrow__cell.is-now { outline-color: var(--board-ink); }
+
+@keyframes cell-fill {
+  from { transform: scaleY(0.15); opacity: 0; }
+}
+
+/* The strip of days */
+.datestrip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 4px 10px;
+  margin: -4px -4px 0;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-soft) transparent;
+}
+
+.datestrip__day {
+  flex: 1 0 58px;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 6px 4px 8px;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  scroll-snap-align: start;
+  transition: background var(--quick), color var(--quick);
+}
+
+.datestrip__day:hover {
+  background: var(--paper-deep);
+}
+
+.datestrip__weekday,
+.datestrip__month {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.datestrip__number {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 30px;
+  line-height: 1;
+}
+
+.datestrip__day[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.datestrip__day[aria-pressed='true'] .datestrip__weekday,
+.datestrip__day[aria-pressed='true'] .datestrip__month {
+  color: var(--paper);
+}
+
+.datestrip__day--weekend:not([aria-pressed='true']) {
+  background: transparent;
+}
+
+/* Large: the day to choose from */
+.timeline {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.timeline__hour {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.timeline__label {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  padding-left: 2px;
+  border-left: var(--line) solid var(--rule);
+  line-height: 1.1;
+}
+
+.timeline__pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+
+.cell {
+  position: relative;
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
+  min-width: 0;
+  height: 76px;
+  padding: 6px 5px;
+  border: var(--line) solid var(--free);
+  border-radius: 2px;
+  background: var(--sheet);
+  color: var(--free);
+  text-align: left;
+  transition: background var(--quick), border-color var(--quick), color var(--quick), transform var(--quick);
+  animation: cell-fill 320ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  transform-origin: bottom;
+}
+
+.cell__time {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.cell__hour {
+  display: none;
+}
+
+.cell__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+/* On the wide layout a chosen cell has room for a tick only. */
+.cell__word {
+  display: none;
+}
+
+.cell--free:hover {
+  background: var(--free-tint);
+}
+
+.cell--taken {
+  border-color: var(--taken);
+  background: var(--taken);
+  color: #fff;
+}
+
+.cell--taken .cell__time {
+  color: #fff;
+}
+
+.cell--taken:hover {
+  background: #9f2f18;
+}
+
+.cell--held {
+  border-color: var(--held);
+  background: repeating-linear-gradient(135deg, var(--held-tint) 0 6px, #ecd58f 6px 12px);
+  color: #6b4700;
+}
+
+.cell--mine {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.cell--mine .cell__time {
+  color: var(--on-accent);
+}
+
+.cell--past,
+.cell:disabled {
+  border-color: transparent;
+  background: var(--paper-deep);
+  color: var(--ink-faint);
+}
+
+.cell--past .cell__time {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+
+.cell--loading {
+  border-color: transparent;
+  background: var(--paper-deep);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+/* The viewer's choice: outlined in ink, filled with the accent's tint. */
+.cell.is-chosen {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  background: var(--accent-tint);
+  color: var(--accent-deep);
+}
+
+.cell.is-chosen .cell__time {
+  color: var(--ink);
+}
+
+.cell--taken.is-chosen,
+.cell--held.is-chosen {
+  background: var(--held-tint);
+  color: #6b4700;
+}
+
+.cell:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.cell:focus-visible {
+  z-index: 1;
+}
+
+/* A mark over the slot the clock is in. */
+.cell.is-now::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top-color: var(--ink);
+  border-bottom: 0;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-2) var(--gap-4);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend__swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--sheet);
+  box-shadow: inset 0 0 0 1.5px var(--free);
+}
+
+.legend__swatch--taken { background: var(--taken); box-shadow: none; }
+.legend__swatch--held {
+  background: repeating-linear-gradient(135deg, var(--held) 0 2px, var(--held-tint) 2px 4px);
+  box-shadow: none;
+}
+.legend__swatch--mine { background: var(--accent); box-shadow: none; }
+.legend__swatch--past { background: var(--paper-deep); box-shadow: none; }
+
+/* Narrow screens: the day turns into a planner page, one hour to a line. */
+@media (max-width: 760px) {
+  .timeline {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+
+  .timeline__hour {
+    grid-template-columns: 30px 1fr;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  /* An hour that is over would only be something to scroll past. */
+  .timeline__hour--over {
+    display: none;
+  }
+
+  .timeline__label {
+    border-left: 0;
+    border-top: var(--line) solid var(--rule);
+    padding: 4px 0 0;
+  }
+
+  .timeline__pair {
+    gap: 3px;
+  }
+
+  .cell {
+    height: 46px;
+    grid-template-columns: auto 1fr;
+    align-content: center;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .cell__time {
+    font-size: 15px;
+  }
+
+  .cell__hour,
+  .cell__word {
+    display: inline;
+  }
+
+  .cell__state {
+    font-size: 13px;
+    justify-self: end;
+  }
+
+  .cell.is-now::before {
+    top: 50%;
+    left: -8px;
+    margin: -5px 0 0;
+    border: 5px solid transparent;
+    border-left-color: var(--ink);
+    border-right: 0;
+  }
+}

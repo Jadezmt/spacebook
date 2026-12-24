@@ -1,8 +1,113 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Fragment, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api';
+import { hourTotals, linePoints, percent, weekdayTotals } from '../chartMath';
+import Skeleton from '../components/Skeleton';
+import '../styles/analytics.css';
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const pad = (n) => String(n).padStart(2, '0');
+
+const BAR_ROOM = 150;   // the height in pixels of the tallest bar
+
+// Upright bars, one per entry of `items` ({ label, count }), each with its count on top.
+function Bars({ items, label }) {
+  const top = Math.max(...items.map((item) => item.count), 1);
+  return (
+    <div className="bars" role="img" aria-label={`${label}: ${items.map((item) => `${item.label} ${item.count}`).join(', ')}`}>
+      {items.map((item) => (
+        <div key={item.label} className="bars__col" aria-hidden="true">
+          <span className="bars__count num">{item.count}</span>
+          <span className="bars__bar" style={{ height: item.count ? Math.max(Math.round((item.count / top) * BAR_ROOM), 3) : 0 }} />
+          <span className="bars__label num">{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Bookings per day as a line, with the count over each point.
+function Trend({ days }) {
+  const W = 720;
+  const H = 240;
+  const box = { top: 28, bottom: 40, left: 36, right: 16 };
+  const plotW = W - box.left - box.right;
+  const plotH = H - box.top - box.bottom;
+  const top = Math.max(...days.map((day) => day.totalBookings), 1);
+  const points = linePoints(days.map((day) => day.totalBookings), plotW, plotH)
+    .map((point, index) => ({ ...point, x: point.x + box.left, y: point.y + box.top, date: days[index].date }));
+  const every = Math.max(1, Math.ceil(days.length / 8));
+  return (
+    <svg
+      className="trend"
+      viewBox={`0 0 ${W} ${H}`}
+      role="img"
+      aria-label={`Bookings per day: ${days.map((day) => `${day.date} ${day.totalBookings}`).join(', ')}`}
+    >
+      {[0, 0.5, 1].map((part) => {
+        const y = box.top + plotH - part * plotH;
+        return (
+          <g key={part}>
+            <line className="trend__grid" x1={box.left} x2={W - box.right} y1={y} y2={y} />
+            <text className="trend__axis" x={box.left - 8} y={y + 4} textAnchor="end">{Math.round(part * top)}</text>
+          </g>
+        );
+      })}
+      <polyline className="trend__line" points={points.map((point) => `${point.x},${point.y}`).join(' ')} />
+      {points.map((point, index) => (
+        <g key={point.date}>
+          <circle className="trend__dot" cx={point.x} cy={point.y} r="4" />
+          {(index % every === 0 || index === points.length - 1) && (
+            <>
+              <text className="trend__value" x={point.x} y={point.y - 10} textAnchor="middle">{point.value}</text>
+              <text className="trend__axis" x={point.x} y={H - 14} textAnchor="middle">{point.date.slice(5)}</text>
+            </>
+          )}
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+// Bookings by weekday and hour: the darker the cell, the more bookings.
+function Heatmap({ cells }) {
+  const top = Math.max(...cells.map((cell) => cell.totalBookings), 1);
+  const lookup = {};
+  cells.forEach((cell) => { lookup[`${cell.dayOfWeek}-${cell.hour}`] = cell.totalBookings; });
+  const seen = cells.map((cell) => cell.hour);
+  const hours = [];
+  for (let hour = Math.min(...seen, 9); hour <= Math.max(...seen, 18); hour += 1) hours.push(hour);
+  return (
+    <div className="heat">
+      <div className="heat__grid" role="table" aria-label="Bookings by weekday and hour">
+        <div role="row" className="heat__row">
+          <span role="columnheader" aria-label="Hour" />
+          {DAY_NAMES.map((name) => <span key={name} role="columnheader" className="heat__day">{name}</span>)}
+        </div>
+        {hours.map((hour) => (
+          <div key={hour} role="row" className="heat__row">
+            <span role="rowheader" className="heat__hour num">{pad(hour)}</span>
+            {DAY_NAMES.map((name, day) => {
+              const count = lookup[`${day}-${hour}`] || 0;
+              const share = count / top;
+              return (
+                <span
+                  key={name}
+                  role="cell"
+                  className={`heat__cell num ${share > 0.55 ? 'heat__cell--dark' : ''}`}
+                  style={count ? { background: `color-mix(in srgb, var(--accent) ${Math.round(18 + share * 82)}%, var(--sheet))` } : undefined}
+                  title={`${name} ${pad(hour)}:00, ${count} ${count === 1 ? 'booking' : 'bookings'}`}
+                >
+                  {count || ''}
+                </span>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function Analytics({ user }) {
   const [data, setData] = useState(null);
@@ -11,7 +116,7 @@ export default function Analytics({ user }) {
   const navigate = useNavigate();
 
   useEffect(() => {
-    // user is null while localStorage is still loading — wait
+    // Nobody is signed in (yet): there is nothing to ask for.
     if (!user) return;
 
     if (user.role !== 'admin') {
@@ -34,30 +139,39 @@ export default function Analytics({ user }) {
     fetchAnalytics();
   }, [user, navigate]);
 
-  // Still loading user from localStorage
-  if (!user) {
-    return <div className="page" style={{ textAlign: 'center', paddingTop: 80 }}><p>Loading...</p></div>;
-  }
-
-  if (user.role !== 'admin') {
+  if (!user || user.role !== 'admin') {
     return (
-      <div className="page" style={{ textAlign: 'center', paddingTop: 80 }}>
-        <h2>Access Denied</h2>
-        <p style={{ color: '#7a6a5a' }}>Only admins can view analytics.</p>
-      </div>
+      <main className="page">
+        <div className="page-head"><h1 className="page-title display">Analytics</h1></div>
+        <div className="empty">
+          <h2 className="empty__title display">Admins only</h2>
+          <p>{user ? 'This account is not an admin.' : <Link className="btn btn--solid" to="/login">Sign in</Link>}</p>
+        </div>
+      </main>
     );
   }
 
   if (loading) {
-    return <div className="page" style={{ textAlign: 'center', paddingTop: 80 }}><p>Loading analytics...</p></div>;
+    return (
+      <main className="page" aria-busy="true">
+        <div className="page-head"><h1 className="page-title display">Analytics</h1></div>
+        <div className="figures">
+          {[0, 1, 2, 3].map((index) => <div key={index} className="figure"><Skeleton width="50%" height={40} /><Skeleton width="80%" height={12} /></div>)}
+        </div>
+        <Skeleton width="100%" height={220} />
+      </main>
+    );
   }
 
   if (error) {
     return (
-      <div className="page" style={{ textAlign: 'center', paddingTop: 80 }}>
-        <h2>Error</h2>
-        <p style={{ color: '#dc2626' }}>{error}</p>
-      </div>
+      <main className="page">
+        <div className="page-head"><h1 className="page-title display">Analytics</h1></div>
+        <div className="empty">
+          <h2 className="empty__title display">The numbers could not be loaded</h2>
+          <p className="form__error">{error}</p>
+        </div>
+      </main>
     );
   }
 
@@ -68,397 +182,161 @@ export default function Analytics({ user }) {
     heatmap = [], dateTrends = [], userLeaderboard = [], spaceUtilization = [],
   } = data;
 
+  const figures = [
+    { label: 'Bookings', value: g.totalBookings || 0 },
+    { label: 'Check-ins', value: g.totalCheckIns || 0, tone: 'free' },
+    { label: 'Completed', value: g.totalCompleted || 0 },
+    { label: 'Cancellations', value: g.totalCancellations || 0 },
+    { label: 'No-shows', value: g.totalReleased || 0, tone: 'taken' },
+    // Freed slots (cancelled or no-show) that someone on the waitlist took over
+    { label: 'Recovered via waitlist', value: g.totalOffersAccepted || 0, tone: 'held' },
+    { label: 'Reviews', value: g.totalReviews || 0 },
+  ];
+  const hours = hourTotals(timeSlots).map((entry) => ({ label: pad(entry.hour), count: entry.count }));
+  const weekdays = weekdayTotals(daysOfWeek).map((entry) => ({ label: DAY_NAMES[entry.day], count: entry.count }));
+
   return (
-    <div className="page">
-      <h1 className="section-title">Analytics Dashboard</h1>
-      <p className="section-subtitle"><span>Admin-only booking analytics overview</span></p>
-
-      {/* Global Stats Cards */}
-      <div style={{ display: 'flex', gap: 16, marginBottom: 32, flexWrap: 'wrap' }}>
-        {[
-          { label: 'Total Bookings', value: g.totalBookings || 0, color: '#d4713b' },
-          { label: 'Check-ins', value: g.totalCheckIns || 0, color: '#34d399' },
-          { label: 'Cancellations', value: g.totalCancellations || 0, color: '#f87171' },
-          { label: 'No-Shows', value: g.totalReleased || 0, color: '#fbbf24' },
-          { label: 'Completed', value: g.totalCompleted || 0, color: '#60a5fa' },
-          { label: 'Reviews', value: g.totalReviews || 0, color: '#a78bfa' },
-          // Freed slots (cancelled or no-show) that someone on the waitlist took over
-          { label: 'Recovered via Waitlist', value: g.totalOffersAccepted || 0, color: '#10b981' },
-        ].map(({ label, value, color }) => (
-          <div key={label} className="card" style={{
-            flex: '1 1 140px',
-            padding: '20px 16px',
-            textAlign: 'center',
-            cursor: 'default',
-          }}>
-            <div style={{ fontSize: 32, fontWeight: 800, color }}>{value}</div>
-            <div style={{ fontSize: 13, color: '#5a4a3a', fontWeight: 600 }}>{label}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Space Popularity Table */}
-      <h2 style={{ fontWeight: 700, fontSize: 18, marginBottom: 12, color: '#3b2f2f' }}>
-        Space Popularity
-      </h2>
-      <div className="card" style={{ cursor: 'default', overflow: 'auto', marginBottom: 32 }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 700 }}>
-          <thead>
-            <tr style={{ borderBottom: '2px solid #e8e0d8', textAlign: 'left' }}>
-              <th style={{ padding: '12px 16px', color: '#5a4a3a' }}>Space</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a', textAlign: 'center' }}>Bookings</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a', textAlign: 'center' }}>Check-in Rate</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a', textAlign: 'center' }}>Cancel Rate</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a', textAlign: 'center' }}>No-Show Rate</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a', textAlign: 'center' }}>Avg Rating</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a', textAlign: 'center' }}>Reviews</th>
-            </tr>
-          </thead>
-          <tbody>
-            {spaces.map((s, i) => (
-              <tr key={s.spaceId} style={{
-                borderBottom: '1px solid #f0e8e0',
-                background: i % 2 === 0 ? 'transparent' : 'rgba(212,113,59,0.03)',
-              }}>
-                <td style={{ padding: '10px 16px', fontWeight: 600 }}>{s.spaceName}</td>
-                <td style={{ padding: '10px 8px', textAlign: 'center', fontWeight: 700 }}>{s.totalBookings}</td>
-                <td style={{ padding: '10px 8px', textAlign: 'center' }}>
-                  <span style={{ color: s.checkInRate >= 0.7 ? '#059669' : '#dc2626' }}>
-                    {(s.checkInRate * 100).toFixed(0)}%
-                  </span>
-                </td>
-                <td style={{ padding: '10px 8px', textAlign: 'center' }}>
-                  {(s.cancellationRate * 100).toFixed(0)}%
-                </td>
-                <td style={{ padding: '10px 8px', textAlign: 'center' }}>
-                  <span style={{ color: s.noShowRate >= 0.3 ? '#dc2626' : '#059669' }}>
-                    {(s.noShowRate * 100).toFixed(0)}%
-                  </span>
-                </td>
-                <td style={{ padding: '10px 8px', textAlign: 'center' }}>
-                  {s.avgRating > 0 ? `${s.avgRating} / 5` : '-'}
-                </td>
-                <td style={{ padding: '10px 8px', textAlign: 'center' }}>{s.totalReviews}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {spaces.length === 0 && (
-          <div style={{ padding: 24, textAlign: 'center', color: '#7a6a5a' }}>
-            No booking data yet. Analytics will appear as bookings are created.
-          </div>
-        )}
-      </div>
-
-      {/* Time Slot Popularity */}
-      <h2 style={{ fontWeight: 700, fontSize: 18, marginBottom: 12, color: '#3b2f2f' }}>
-        Popular Time Slots
-      </h2>
-      <div className="card" style={{ padding: 24, cursor: 'default', marginBottom: 32 }}>
-        {timeSlots.length === 0 ? (
-          <p style={{ color: '#7a6a5a', fontSize: 13, textAlign: 'center' }}>No data yet.</p>
-        ) : (() => {
-          // Group by hour for a cleaner view
-          const hourMap = {};
-          timeSlots.forEach((t) => {
-            const hour = parseInt(t.timeSlot.split(':')[0], 10);
-            hourMap[hour] = (hourMap[hour] || 0) + t.totalBookings;
-          });
-          const hours = Object.keys(hourMap).map(Number).sort((a, b) => a - b);
-          const maxBookings = Math.max(...Object.values(hourMap), 1);
-
-          const formatHour = (h) => {
-            if (h === 0) return '12 AM';
-            if (h < 12) return `${h} AM`;
-            if (h === 12) return '12 PM';
-            return `${h - 12} PM`;
-          };
-
-          const W = 700, H = 220;
-          const pad = { top: 30, bottom: 40, left: 40, right: 20 };
-          const plotW = W - pad.left - pad.right;
-          const plotH = H - pad.top - pad.bottom;
-          const n = hours.length;
-
-          const points = hours.map((h, i) => {
-            const x = pad.left + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-            const y = pad.top + plotH - (hourMap[h] / maxBookings) * plotH;
-            return { x, y, h, count: hourMap[h] };
-          });
-
-          const lineStr = points.map(p => `${p.x},${p.y}`).join(' ');
-          const areaPath = `M ${points[0].x},${pad.top + plotH} L ${lineStr} L ${points[n - 1].x},${pad.top + plotH} Z`;
-
-          return (
-            <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }}>
-              <defs>
-                <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#d4713b" stopOpacity="0.2" />
-                  <stop offset="100%" stopColor="#d4713b" stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
-
-              {/* Grid lines */}
-              {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
-                const y = pad.top + plotH - frac * plotH;
-                const label = Math.round(frac * maxBookings);
-                return (
-                  <g key={frac}>
-                    <line x1={pad.left} x2={W - pad.right} y1={y} y2={y} stroke="#e8e0d8" strokeWidth="1" />
-                    <text x={pad.left - 8} y={y + 4} textAnchor="end" fill="#9a8a7a" fontSize="10">{label}</text>
-                  </g>
-                );
-              })}
-
-              {/* Area + Line */}
-              <path d={areaPath} fill="url(#areaGrad)" />
-              <polyline points={lineStr} fill="none" stroke="#d4713b" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-
-              {/* Points + labels */}
-              {points.map((p) => (
-                <g key={p.h}>
-                  <circle cx={p.x} cy={p.y} r="4" fill="#fff" stroke="#d4713b" strokeWidth="1.5" />
-                  <text x={p.x} y={p.y - 10} textAnchor="middle" fill="#d4713b" fontSize="11" fontWeight="700">
-                    {p.count}
-                  </text>
-                  <text x={p.x} y={pad.top + plotH + 18} textAnchor="middle" fill="#5a4a3a" fontSize="10" fontWeight="600">
-                    {formatHour(p.h)}
-                  </text>
-                </g>
-              ))}
-            </svg>
-          );
-        })()}
-      </div>
-
-      {/* Day of Week Popularity */}
-      <h2 style={{ fontWeight: 700, fontSize: 18, marginBottom: 12, color: '#3b2f2f' }}>
-        Bookings by Day of Week
-      </h2>
-      <div className="card" style={{ padding: 20, cursor: 'default', marginBottom: 32 }}>
-        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-          {[0, 1, 2, 3, 4, 5, 6].map((dayNum) => {
-            const dayData = daysOfWeek.find(d => d.dayOfWeek === dayNum);
-            const count = dayData ? dayData.totalBookings : 0;
-            const maxDay = Math.max(...daysOfWeek.map(d => d.totalBookings), 1);
-            const heightPct = (count / maxDay) * 100;
-            return (
-              <div key={dayNum} style={{ textAlign: 'center', flex: '1 1 60px' }}>
-                <div style={{
-                  height: 120,
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  justifyContent: 'center',
-                  marginBottom: 4,
-                }}>
-                  <div style={{
-                    width: 36,
-                    height: `${Math.max(heightPct, 5)}%`,
-                    background: 'linear-gradient(180deg, #d4713b, #e8a065)',
-                    borderRadius: '6px 6px 0 0',
-                    transition: 'height 0.3s',
-                  }} />
-                </div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: '#d4713b' }}>{count}</div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#5a4a3a' }}>{DAY_NAMES[dayNum]}</div>
-              </div>
-            );
-          })}
+    <main className="page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title display">Analytics</h1>
+          <p className="page-note">Everything booked so far, counted as it happens. Admins only.</p>
         </div>
       </div>
-      {/* Booking Heatmap */}
-      <h2 style={{ fontWeight: 700, fontSize: 18, marginBottom: 12, color: '#3b2f2f' }}>
-        Booking Heatmap
-      </h2>
-      <div className="card" style={{ padding: 24, cursor: 'default', marginBottom: 32 }}>
-        {heatmap.length === 0 ? (
-          <p style={{ color: '#7a6a5a', fontSize: 13, textAlign: 'center' }}>No data yet.</p>
-        ) : (() => {
-          const maxCount = Math.max(...heatmap.map(h => h.totalBookings), 1);
-          const lookup = {};
-          heatmap.forEach(h => { lookup[`${h.dayOfWeek}-${h.hour}`] = h.totalBookings; });
-          const hours = heatmap.map(h => h.hour);
-          const minHour = Math.min(...hours, 8);
-          const maxHour = Math.max(...hours, 18);
-          const hmHours = [];
-          for (let h = minHour; h <= maxHour; h++) hmHours.push(h);
-          const fmtHr = (h) => {
-            if (h === 0) return '12 AM';
-            if (h < 12) return `${h} AM`;
-            if (h === 12) return '12 PM';
-            return `${h - 12} PM`;
-          };
-          const getColor = (count) => {
-            if (!count) return '#f5f0eb';
-            const t = count / maxCount;
-            return `rgb(${Math.round(245 - t * 33)}, ${Math.round(240 - t * 127)}, ${Math.round(235 - t * 176)})`;
-          };
-          return (
-            <div style={{ overflowX: 'auto' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '60px repeat(7, 1fr)', gap: 3, minWidth: 500 }}>
-                <div />
-                {DAY_NAMES.map(d => (
-                  <div key={d} style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, color: '#5a4a3a', padding: 4 }}>{d}</div>
-                ))}
-                {hmHours.map(hour => (
-                  <React.Fragment key={hour}>
-                    <div style={{ fontSize: 11, fontWeight: 600, color: '#5a4a3a', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: 8 }}>
-                      {fmtHr(hour)}
-                    </div>
-                    {[0, 1, 2, 3, 4, 5, 6].map(day => {
-                      const count = lookup[`${day}-${hour}`] || 0;
-                      return (
-                        <div key={`${day}-${hour}`} title={`${DAY_NAMES[day]} ${fmtHr(hour)}: ${count} bookings`}
-                          style={{
-                            background: getColor(count), borderRadius: 4, height: 28,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            fontSize: 10, fontWeight: 600,
-                            color: count > maxCount * 0.5 ? '#fff' : '#5a4a3a',
-                          }}>
-                          {count > 0 ? count : ''}
-                        </div>
-                      );
-                    })}
-                  </React.Fragment>
-                ))}
-              </div>
-            </div>
-          );
-        })()}
-      </div>
 
-      {/* Booking Trend */}
-      <h2 style={{ fontWeight: 700, fontSize: 18, marginBottom: 12, color: '#3b2f2f' }}>
-        Booking Trend (Last 4 Weeks)
-      </h2>
-      <div className="card" style={{ padding: 24, cursor: 'default', marginBottom: 32 }}>
-        {dateTrends.length === 0 ? (
-          <p style={{ color: '#7a6a5a', fontSize: 13, textAlign: 'center' }}>No data yet.</p>
-        ) : (() => {
-          const maxB = Math.max(...dateTrends.map(d => d.totalBookings), 1);
-          const W = 700, H = 240;
-          const pad = { top: 30, bottom: 50, left: 40, right: 20 };
-          const plotW = W - pad.left - pad.right;
-          const plotH = H - pad.top - pad.bottom;
-          const n = dateTrends.length;
-          const pts = dateTrends.map((d, i) => ({
-            x: pad.left + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW),
-            y: pad.top + plotH - (d.totalBookings / maxB) * plotH,
-            ...d,
-          }));
-          const lineStr = pts.map(p => `${p.x},${p.y}`).join(' ');
-          const areaPath = `M ${pts[0].x},${pad.top + plotH} L ${lineStr} L ${pts[n - 1].x},${pad.top + plotH} Z`;
-          const labelInterval = Math.max(1, Math.floor(n / 7));
-          return (
-            <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }}>
-              <defs>
-                <linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.2" />
-                  <stop offset="100%" stopColor="#60a5fa" stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
-              {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
-                const y = pad.top + plotH - frac * plotH;
-                return (
-                  <g key={frac}>
-                    <line x1={pad.left} x2={W - pad.right} y1={y} y2={y} stroke="#e8e0d8" strokeWidth="1" />
-                    <text x={pad.left - 8} y={y + 4} textAnchor="end" fill="#9a8a7a" fontSize="11">{Math.round(frac * maxB)}</text>
-                  </g>
-                );
-              })}
-              <path d={areaPath} fill="url(#trendGrad)" />
-              <polyline points={lineStr} fill="none" stroke="#60a5fa" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-              {pts.map((p, i) => (
-                <g key={p.date}>
-                  <circle cx={p.x} cy={p.y} r="3.5" fill="#fff" stroke="#60a5fa" strokeWidth="1.5" />
-                  <text x={p.x} y={p.y - 10} textAnchor="middle" fill="#60a5fa" fontSize="11" fontWeight="700">{p.totalBookings}</text>
-                  {i % labelInterval === 0 && (
-                    <text x={p.x} y={pad.top + plotH + 18} textAnchor="middle" fill="#5a4a3a" fontSize="10" fontWeight="600"
-                      transform={`rotate(-35, ${p.x}, ${pad.top + plotH + 18})`}>
-                      {p.date.slice(5)}
-                    </text>
-                  )}
-                </g>
-              ))}
-            </svg>
-          );
-        })()}
-      </div>
+      <dl className="figures">
+        {figures.map((figure) => (
+          <div key={figure.label} className="figure">
+            <dd className="figure__value num">{figure.value}</dd>
+            <dt className={`figure__label ${figure.tone ? `lamp lamp--${figure.tone}` : ''}`}>{figure.label}</dt>
+          </div>
+        ))}
+      </dl>
 
-      {/* User Leaderboard */}
-      <h2 style={{ fontWeight: 700, fontSize: 18, marginBottom: 12, color: '#3b2f2f' }}>
-        Top Bookers
-      </h2>
-      <div className="card" style={{ cursor: 'default', overflow: 'auto', marginBottom: 32 }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-          <thead>
-            <tr style={{ borderBottom: '2px solid #e8e0d8', textAlign: 'left' }}>
-              <th style={{ padding: '12px 16px', color: '#5a4a3a', width: 40 }}>#</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a' }}>User</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a', textAlign: 'center' }}>Bookings</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a', textAlign: 'center' }}>Check-in Rate</th>
-              <th style={{ padding: '12px 8px', color: '#5a4a3a', textAlign: 'center' }}>Reviews</th>
-            </tr>
-          </thead>
-          <tbody>
-            {userLeaderboard.map((u, i) => (
-              <tr key={u.userId} style={{
-                borderBottom: '1px solid #f0e8e0',
-                background: i % 2 === 0 ? 'transparent' : 'rgba(212,113,59,0.03)',
-              }}>
-                <td style={{ padding: '10px 16px', fontWeight: 700, color: i < 3 ? '#d4713b' : '#5a4a3a' }}>{i + 1}</td>
-                <td style={{ padding: '10px 8px', fontWeight: 600 }}>{u.userName}</td>
-                <td style={{ padding: '10px 8px', textAlign: 'center', fontWeight: 700 }}>{u.totalBookings}</td>
-                <td style={{ padding: '10px 8px', textAlign: 'center' }}>
-                  <span style={{ color: (u.checkInRate || 0) >= 0.7 ? '#059669' : '#dc2626' }}>
-                    {((u.checkInRate || 0) * 100).toFixed(0)}%
-                  </span>
-                </td>
-                <td style={{ padding: '10px 8px', textAlign: 'center' }}>{u.totalReviews}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {userLeaderboard.length === 0 && (
-          <div style={{ padding: 24, textAlign: 'center', color: '#7a6a5a' }}>No booking data yet.</div>
-        )}
-      </div>
-
-      {/* Space Utilization */}
-      <h2 style={{ fontWeight: 700, fontSize: 18, marginBottom: 12, color: '#3b2f2f' }}>
-        Space Utilization (Overall)
-      </h2>
-      <div className="card" style={{ padding: 24, cursor: 'default', marginBottom: 32 }}>
-        {spaceUtilization.length === 0 ? (
-          <p style={{ color: '#7a6a5a', fontSize: 13, textAlign: 'center' }}>No data yet.</p>
+      <section className="section" aria-labelledby="popularity-title">
+        <div className="section-head"><h2 className="section-title display" id="popularity-title">Rooms</h2></div>
+        {spaces.length === 0 ? (
+          <p className="quiet">No booking data yet. Numbers appear as bookings are made.</p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {spaceUtilization.map(s => {
-              const pct = Math.round(s.utilization * 100);
-              const barColor = pct >= 80 ? '#f87171' : pct >= 50 ? '#fbbf24' : '#34d399';
-              return (
-                <div key={s.spaceId}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: '#3b2f2f', whiteSpace: 'nowrap' }}>
-                      {s.spaceName}
-                    </span>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: barColor, whiteSpace: 'nowrap' }}>
-                      {pct}% ({s.totalBookings}/{s.totalDays * 20} slots)
-                    </span>
-                  </div>
-                  <div style={{ height: 10, background: '#f0e8e0', borderRadius: 5, overflow: 'hidden' }}>
-                    <div style={{
-                      width: `${Math.min(pct, 100)}%`, height: '100%',
-                      background: `linear-gradient(90deg, ${barColor}, ${barColor}dd)`,
-                      borderRadius: 5, transition: 'width 0.5s ease',
-                    }} />
-                  </div>
-                </div>
-              );
-            })}
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th scope="col">Room</th>
+                  <th scope="col" className="table__n">Bookings</th>
+                  <th scope="col" className="table__n">Checked in</th>
+                  <th scope="col" className="table__n">Cancelled</th>
+                  <th scope="col" className="table__n">No-show</th>
+                  <th scope="col" className="table__n">Rating</th>
+                  <th scope="col" className="table__n">Reviews</th>
+                </tr>
+              </thead>
+              <tbody>
+                {spaces.map((s) => (
+                  <tr key={s.spaceId}>
+                    <th scope="row">{s.spaceName}</th>
+                    <td className="table__n num">{s.totalBookings}</td>
+                    <td className={`table__n num ${s.checkInRate >= 0.7 ? 'is-good' : 'is-bad'}`}>{percent(s.checkInRate)}</td>
+                    <td className="table__n num">{percent(s.cancellationRate)}</td>
+                    <td className={`table__n num ${s.noShowRate >= 0.3 ? 'is-bad' : ''}`}>{percent(s.noShowRate)}</td>
+                    <td className="table__n num">{s.avgRating > 0 ? `${s.avgRating} / 5` : '–'}</td>
+                    <td className="table__n num">{s.totalReviews}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
+      </section>
+
+      <div className="charts">
+        <section className="section" aria-labelledby="hours-title">
+          <div className="section-head">
+            <h2 className="section-title display" id="hours-title">By hour of the day</h2>
+            <span className="quiet">Bookings starting in each hour</span>
+          </div>
+          {hours.length === 0 ? <p className="quiet">No data yet.</p> : <Bars items={hours} label="Bookings by hour" />}
+        </section>
+
+        <section className="section" aria-labelledby="weekdays-title">
+          <div className="section-head"><h2 className="section-title display" id="weekdays-title">By weekday</h2></div>
+          <Bars items={weekdays} label="Bookings by weekday" />
+        </section>
       </div>
-    </div>
+
+      <section className="section" aria-labelledby="heat-title">
+        <div className="section-head">
+          <h2 className="section-title display" id="heat-title">Busiest hours</h2>
+          <span className="quiet">Darker means more bookings</span>
+        </div>
+        {heatmap.length === 0 ? <p className="quiet">No data yet.</p> : <Heatmap cells={heatmap} />}
+      </section>
+
+      <section className="section" aria-labelledby="trend-title">
+        <div className="section-head">
+          <h2 className="section-title display" id="trend-title">Last four weeks</h2>
+          <span className="quiet">Bookings per day</span>
+        </div>
+        {dateTrends.length === 0 ? <p className="quiet">No data yet.</p> : <Trend days={dateTrends} />}
+      </section>
+
+      <section className="section" aria-labelledby="bookers-title">
+        <div className="section-head"><h2 className="section-title display" id="bookers-title">Who books most</h2></div>
+        {userLeaderboard.length === 0 ? (
+          <p className="quiet">No booking data yet.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th scope="col" className="table__rank">#</th>
+                  <th scope="col">Person</th>
+                  <th scope="col" className="table__n">Bookings</th>
+                  <th scope="col" className="table__n">Checked in</th>
+                  <th scope="col" className="table__n">Reviews</th>
+                </tr>
+              </thead>
+              <tbody>
+                {userLeaderboard.map((u, i) => (
+                  <tr key={u.userId}>
+                    <td className="table__rank num">{i + 1}</td>
+                    <th scope="row">{u.userName}</th>
+                    <td className="table__n num">{u.totalBookings}</td>
+                    <td className={`table__n num ${(u.checkInRate || 0) >= 0.7 ? 'is-good' : 'is-bad'}`}>{percent(u.checkInRate)}</td>
+                    <td className="table__n num">{u.totalReviews}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="section" aria-labelledby="use-title">
+        <div className="section-head">
+          <h2 className="section-title display" id="use-title">How full each room is</h2>
+          <span className="quiet">Booked slots out of the 20 a day has</span>
+        </div>
+        {spaceUtilization.length === 0 ? (
+          <p className="quiet">No data yet.</p>
+        ) : (
+          <dl className="usage">
+            {spaceUtilization.map((s) => {
+              const share = Math.round(s.utilization * 100);
+              return (
+                <Fragment key={s.spaceId}>
+                  <dt>{s.spaceName}</dt>
+                  <dd>
+                    <span className="usage__track"><span className="usage__bar" style={{ width: `${Math.min(share, 100)}%` }} /></span>
+                    <span className="num">{share}%</span>
+                    <span className="num quiet">{s.totalBookings}/{s.totalDays * 20}</span>
+                  </dd>
+                </Fragment>
+              );
+            })}
+          </dl>
+        )}
+      </section>
+    </main>
   );
 }

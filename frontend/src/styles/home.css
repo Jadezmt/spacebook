@@ -1,0 +1,367 @@
+/* The board: the one dark surface in the app, read like the board in a station hall. */
+.board {
+  margin-bottom: var(--gap-7);
+  background: var(--board);
+  color: var(--board-ink);
+  border-radius: 4px;
+  padding: var(--gap-5) var(--gap-5) var(--gap-3);
+}
+
+.board__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--gap-3) var(--gap-5);
+  padding-bottom: var(--gap-4);
+}
+
+.board__title {
+  font-size: clamp(44px, 9vw, 84px);
+}
+
+.board__sub {
+  margin-top: var(--gap-2);
+  color: var(--board-dim);
+}
+
+.board__sub .num {
+  color: var(--board-ink);
+  font-weight: 600;
+}
+
+.board__clock {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.board__time {
+  font-size: clamp(26px, 5vw, 40px);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--board-held);
+}
+
+.board__date {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--board-dim);
+}
+
+.board__cols,
+.board__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 64px minmax(160px, 1.1fr) minmax(170px, 0.9fr) 20px;
+  align-items: center;
+  gap: var(--gap-4);
+}
+
+.board__cols {
+  padding: var(--gap-2) var(--gap-3);
+  border-top: 1px solid var(--board-rule);
+  border-bottom: 1px solid var(--board-rule);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--board-dim);
+}
+
+.board__rows > li {
+  border-bottom: 1px solid var(--board-rule);
+}
+
+.board__row {
+  min-height: 68px;
+  padding: var(--gap-2) var(--gap-3);
+  transition: background var(--quick);
+}
+
+a.board__row:hover,
+a.board__row:focus-visible {
+  background: var(--board-raised);
+}
+
+a.board__row:focus-visible {
+  outline-color: var(--board-held);
+  outline-offset: -3px;
+}
+
+.board__room {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.board__name {
+  font-size: 28px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board__type {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--board-dim);
+}
+
+.board__seats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--board-dim);
+}
+
+.board__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--gap-3);
+  perspective: 400px;
+}
+
+.board__word {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 28px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.board__word--free { color: var(--board-free); }
+.board__word--taken { color: var(--board-taken); }
+.board__word--held { color: var(--board-held); }
+.board__word--idle { color: var(--board-dim); }
+
+.board__detail {
+  font-size: 15px;
+  color: var(--board-ink);
+}
+
+.board__go {
+  color: var(--board-dim);
+  transition: transform var(--quick), color var(--quick);
+}
+
+a.board__row:hover .board__go {
+  color: var(--board-ink);
+  transform: translateX(3px);
+}
+
+/* A flap turning over: plays when a row first appears and whenever what it says changes. */
+.flap {
+  display: inline-block;
+  transform-origin: 50% 0;
+  backface-visibility: hidden;
+  animation: flap-over 420ms cubic-bezier(0.3, 0.7, 0.2, 1) backwards;
+}
+
+
+.board__row--loading > span {
+  height: 18px;
+  border-radius: 2px;
+  background: var(--board-rule);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.board__empty {
+  padding: var(--gap-6) var(--gap-3);
+  color: var(--board-dim);
+}
+
+.board__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--gap-2) var(--gap-4);
+  padding: var(--gap-3) var(--gap-3) 0;
+  font-size: 13px;
+  color: var(--board-dim);
+}
+
+.board__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--board-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+.board__link:focus-visible {
+  outline-color: var(--board-held);
+}
+
+/* The three kinds of room, in photographs */
+.kinds__grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: var(--gap-5);
+  align-items: start;
+}
+
+.kind {
+  display: grid;
+  gap: var(--gap-3);
+}
+
+.kind__photo {
+  aspect-ratio: 4 / 5;
+}
+
+.kind--study .kind__photo {
+  aspect-ratio: 5.6 / 5;
+}
+
+.kind__photo img {
+  transition: transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.kind:hover .kind__photo img {
+  transform: scale(1.03);
+}
+
+.kind__text {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap-3);
+  padding-top: var(--gap-2);
+  border-top: var(--line) solid var(--rule);
+}
+
+.kind__name {
+  font-size: 30px;
+}
+
+.kind:hover .kind__name {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
+}
+
+/* House rules: three numbers that are true */
+.rules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap-5);
+}
+
+.rules li {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+
+.rules__n {
+  font-size: 56px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.rules h3 {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 26px;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.rules p {
+  color: var(--ink-soft);
+}
+
+@media (max-width: 860px) {
+  .board {
+    padding: var(--gap-4) var(--gap-3) var(--gap-2);
+    margin-left: calc(var(--gap-2) * -1);
+    margin-right: calc(var(--gap-2) * -1);
+  }
+
+  .board__cols {
+    display: none;
+  }
+
+  .board__clock {
+    grid-auto-flow: column;
+    align-items: baseline;
+    justify-content: start;
+    gap: var(--gap-3);
+  }
+
+  .board__rows {
+    border-top: 1px solid var(--board-rule);
+  }
+
+  .board__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'room status'
+      'day day';
+    gap: var(--gap-2) var(--gap-3);
+    padding: var(--gap-3) var(--gap-2);
+  }
+
+  .board__room { grid-area: room; }
+  .board__status { grid-area: status; justify-content: flex-end; text-align: right; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .board__row .dayrow { grid-area: day; }
+  .board__seats,
+  .board__go { display: none; }
+
+  .board__name {
+    font-size: 24px;
+  }
+
+  .board__word {
+    font-size: 24px;
+  }
+
+  .board__row--loading > span:nth-child(2) { display: none; }
+
+  .kinds__grid {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--gap-4);
+  }
+
+  .kind--study {
+    grid-column: 1 / -1;
+  }
+
+  .kind--study .kind__photo {
+    aspect-ratio: 16 / 9;
+  }
+
+  .kind__name {
+    font-size: 24px;
+  }
+
+  .kind:not(.kind--study) .kind__text {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .rules {
+    grid-template-columns: 1fr;
+  }
+
+  .rules li {
+    grid-template-columns: 84px 1fr;
+    column-gap: var(--gap-3);
+  }
+
+  .rules__n {
+    grid-row: 1 / 3;
+  }
+}

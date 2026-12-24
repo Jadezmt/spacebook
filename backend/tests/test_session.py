@@ -322,9 +322,10 @@ def test_the_pages_may_run_only_their_own_scripts(resources):
     assert rules["base-uri"] == "'self'" and rules["form-action"] == "'self'"
     # Data leaves the page only towards the site itself and the photo bucket.
     assert re.fullmatch(r"'self' https://spacebook-photos-x\.s3\.[a-z0-9-]+\.x https://spacebook-photos-x\.s3\.x", rules["connect-src"])
-    # Nothing but pictures comes from anywhere else, and those from one named host.
-    elsewhere = {rule: value for rule, value in rules.items() if "unsplash" in value}
-    assert set(elsewhere) == {"img-src"} and "https://images.unsplash.com" in elsewhere["img-src"].split()
+    # Pictures come from the site and the photo bucket like everything else: no third party at all.
+    assert re.fullmatch(r"'self' data: blob: https://spacebook-photos-x\.s3\.[a-z0-9-]+\.x https://spacebook-photos-x\.s3\.x", rules["img-src"])
+    hosts = set(re.findall(r"https://[^\s;]+", text))
+    assert all(host.startswith(("https://spacebook-photos-x.s3.", "https://fonts.g")) for host in hosts), hosts
     assert "unsafe" not in text and "*" not in text
     assert headers["StrictTransportSecurity"]["AccessControlMaxAgeSec"] >= 365 * 86400
     assert headers["FrameOptions"]["FrameOption"] == "DENY" and headers["ContentTypeOptions"]["Override"] is True

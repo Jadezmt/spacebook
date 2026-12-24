@@ -1,3 +1,5 @@
+import Icon from './Icon';
+
 // Star display rules (based on Google Maps convention):
 // x.0 - x.2 → round down (full stars only)
 // x.3 - x.7 → half star
@@ -13,25 +15,19 @@ function getStarType(rating, position) {
 }
 
 export default function StarRating({ rating, size = 14 }) {
-  const stars = [];
-  for (let i = 1; i <= 5; i++) {
-    const type = getStarType(rating, i);
-    if (type === 'full') {
-      stars.push(
-        <span key={i} style={{ color: '#d4713b', fontSize: size }}>★</span>
-      );
-    } else if (type === 'half') {
-      stars.push(
-        <span key={i} style={{ position: 'relative', display: 'inline-block', fontSize: size }}>
-          <span style={{ color: '#ddd' }}>★</span>
-          <span style={{ position: 'absolute', left: 0, top: 0, width: '50%', overflow: 'hidden', color: '#d4713b' }}>★</span>
-        </span>
-      );
-    } else {
-      stars.push(
-        <span key={i} style={{ color: '#ddd', fontSize: size }}>★</span>
-      );
-    }
-  }
-  return <span>{stars}</span>;
+  return (
+    <span className="stars" role="img" aria-label={`${rating} out of 5`}>
+      {[1, 2, 3, 4, 5].map((position) => {
+        const type = getStarType(rating, position);
+        return (
+          <span key={position} className={`stars__star stars__star--${type}`}>
+            <Icon name="star" size={size} />
+            {type === 'half' && (
+              <span className="stars__half"><Icon name="star" size={size} /></span>
+            )}
+          </span>
+        );
+      })}
+    </span>
+  );
 }

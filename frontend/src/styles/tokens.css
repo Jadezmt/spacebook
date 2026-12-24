@@ -1,0 +1,60 @@
+/* The few values every stylesheet draws from. The look is a building's own signage: paper,
+   ink, thin rules, and colour only where it says something. */
+:root {
+  /* Surfaces */
+  --paper: #f2efe6;        /* the page */
+  --paper-deep: #e6e1d3;   /* sunken: past cells, skeletons, wells */
+  --sheet: #fbfaf5;        /* raised: fields, dialogs, tickets */
+
+  /* Ink */
+  --ink: #17181a;
+  --ink-soft: #55585c;
+  --ink-faint: #8b8c88;
+  --rule: #17181a;
+  --rule-soft: #cfc9b9;
+
+  /* The one accent: whatever is the viewer's own choice or belongs to them */
+  --accent: #2743d2;
+  --accent-deep: #1b30a3;
+  --accent-tint: #dfe3f7;
+  --on-accent: #ffffff;
+
+  /* Status. The same three meanings everywhere: free, taken, held or pending */
+  --free: #1c7a4c;
+  --free-tint: #d9ead9;
+  --taken: #b8391f;
+  --taken-tint: #f1d6cb;
+  --held: #b97a00;
+  --held-tint: #f4e4b4;
+
+  /* The board: the one dark surface */
+  --board: #17181a;
+  --board-raised: #232528;
+  --board-rule: #383a3e;
+  --board-ink: #f2efe6;
+  --board-dim: #a3a39b;
+  --board-free: #5fd08f;
+  --board-taken: #ff8a6b;
+  --board-held: #f2c14a;
+
+  /* Type */
+  --font-display: 'Big Shoulders Display', 'Arial Narrow', 'Helvetica Neue', sans-serif;
+  --font-text: 'Atkinson Hyperlegible Next', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Shape and rhythm */
+  --radius: 3px;
+  --line: 1.5px;
+  --gap-1: 4px;
+  --gap-2: 8px;
+  --gap-3: 12px;
+  --gap-4: 16px;
+  --gap-5: 24px;
+  --gap-6: 32px;
+  --gap-7: 48px;
+  --gap-8: 72px;
+  --page: 1120px;
+
+  --quick: 120ms;
+  --settle: 260ms;
+}
