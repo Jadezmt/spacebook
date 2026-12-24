@@ -97,6 +97,7 @@ TABLE_ENV = {
 
 
 current_suffix = ""
+STOP_TIMEOUT = 300           # seconds a stopped stack waits for its workers (see LocalStack.stop)
 
 
 def create_tables(suffix: str = "") -> list:
@@ -379,9 +380,21 @@ class LocalStack:
         return self
 
     def stop(self) -> None:
+        """
+        Stop the workers and wait until each has finished what it was in the middle of.
+
+        The wait must not be cut short. A worker resolves the tables' names when it uses them,
+        so one that is still running after its stack was "stopped" goes on to write into
+        whatever tables exist by then: the next test's. That happened (with a five-second limit
+        here and a database slowed down by other work) and showed up as a test whose counters
+        did not match its own bookings. A worker that does not finish at all is an error to
+        report, not something to leave behind.
+        """
         self.stopping.set()
         for thread in self.threads:
-            thread.join(timeout=5)
+            thread.join(timeout=STOP_TIMEOUT)
+        if any(thread.is_alive() for thread in self.threads):
+            raise RuntimeError(f"a worker of the local stack was still running {STOP_TIMEOUT} s after it was stopped")
 
     def drain(self, timeout: float = 30.0) -> None:
         """Wait until every stream record and queued message has been handled, including the ones they cause."""
