@@ -620,6 +620,7 @@ did the parts that need a person.
 | Open that link, choose a new password | 200; the account's token version went from 0 to 1 |
 | Sign in on the site with the new password, in Chrome | signed in; `document.cookie` empty, `localStorage` holding the name and nothing else |
 | As that person: create a room, book a slot, see it under My Bookings, cancel it | each worked on the deployed site |
+| The rebuilt web app, published to the same site, as that person: pick a day and a half hour on the timeline, confirm in the dialog, find the ticket with its countdown, cancel in the dialog | each worked; every picture came from the site itself, and a picture from another host was blocked by the policy |
 | Register an address the sandbox will not deliver to | 201, `verificationMailSent: false`; the log line says `MessageRejected` and names no recipient |
 | That account: sign in, read, book, ask for the mail again | 200, 200, `403 EMAIL_NOT_VERIFIED`, `503 MAIL_UNAVAILABLE` |
 | Reset requests on warm functions: six for unknown addresses, one for the known one with a real mail sent | 1.08 to 1.17 s, and 1.12 s |
