@@ -174,11 +174,84 @@ never used more than 7 of its 240 connections at once.
   cancelled by the run or by its clean-up).
 * **The ceiling is the account's, not the application's.** Ten executions are shared by the
   functions behind the API, the authorizer, the two stream consumers and the analytics consumer;
-  which of them held the executions at each moment was not measured. A request for 1,000 was
-  filed; until it is granted there is no number here for what the application itself can carry.
+  which of them held the executions at each moment was not measured. The limit was raised to
+  1,000 the next day; the runs with it are in the next section.
 * Re-sending was off (`--resend 0`), so a refused request counts once. A client that re-sends
   with its `Idempotency-Key`, as `live_check` does, would have got most of them through at the
   lower steps and made the overload worse at the higher ones.
+
+### With the limit raised to 1,000
+
+A second deployment on 2026-12-23, same region, same laptop, after AWS raised the account's
+limit to 1,000 concurrent executions. Raw results: `load-steps-1000.json`,
+`load-steps-1000-high.json`, `load-cold-auth-1000.json`.
+
+`run --steps 25,50,100,200,400 --step-duration 60 --max-rate 400` (46,500 requests, 300
+accounts), then `run --steps 400,800,1200 --step-duration 60 --max-rate 1200 --connections 1000`
+(144,000 requests, 432 accounts):
+
+| Step | Answered | Refused by the platform | Errors | p50 | p95 | p99 |
+|---|---|---|---|---|---|---|
+| 25 req/s | 1,500 of 1,500 | 0 | 0 | 79 ms | 159 ms | 183 ms |
+| 50 req/s | 3,000 of 3,000 | 0 | 0 | 75 ms | 153 ms | 185 ms |
+| 100 req/s | 6,000 of 6,000 | 0 | 0 | 70 ms | 149 ms | 181 ms |
+| 200 req/s | 12,000 of 12,000 | 0 | 0 | 69 ms | 148 ms | 177 ms |
+| 400 req/s | 24,000 of 24,000 | 0 | 0 | 70 ms | 153 ms | 206 ms |
+| 400 req/s (second run) | 24,000 of 24,000 | 0 | 0 | 71 ms | 149 ms | 178 ms |
+| 800 req/s | 48,000 of 48,000 | 0 | 0 | 72 ms | 153 ms | 183 ms |
+| 1,200 req/s | 72,000 of 72,000 | 0 | 0 | 76 ms | 160 ms | 195 ms |
+
+* **Every one of 190,500 requests got the answer it was meant to get**: no refusal by the
+  platform, no application error, and latency at 1,200 requests a second is what it is at 25.
+  At the top step that is 144 bookings and 144 cancellations a second among the 1,200.
+* **The knee was not found.** 1,200 a second is the highest rate that was sent, not the highest
+  the API can carry. The laptop kept to its schedule there (0.5% of the requests left more than
+  20 ms late, where the tool allows 1% before it calls a step invalid) but had 222 connections
+  in use at once and little room left, so a higher step would have measured the laptop.
+* **Most of those 70 ms are the way there.** API Gateway's own latency metric, which starts
+  when the request arrives in the region, has a median of 24 to 27 ms and a p99 of about 60 ms
+  in every minute of both staircases; it is higher only in the minute of each run in which the
+  accounts were being set up and the functions were starting (p99 0.8 to 1.0 s).
+* **The account's limit was nowhere near.** Concurrent executions peaked at 126 of 1,000 (61
+  in the first staircase). Lambda throttled nothing and DynamoDB throttled no write on any
+  table. Two requests of one user touching that user's limit items at the same moment
+  conflicted 97 times in all; each was retried inside the request and none reached a client as
+  `503 BUSY`.
+
+**What fell behind was the dashboard, and an alarm said so.** Every booking and cancellation
+becomes an event for the analytics consumer, which is held to five instances at a time because
+every event updates the same summary item. Five instances count roughly 90 events a second; the
+top step produced about 290. The queue grew to 8,900 messages, the oldest waited 145 seconds,
+and it was empty again four minutes after the load ended. While it drained, four invocations
+ran into the function's 15-second timeout. Lambda counted them as errors, and
+`SpaceBook-ProcessAnalyticsEvent-Failing` went to ALARM and notified its topic a few minutes
+later: the first alarm of this stack that fired because something was wrong
+rather than because it was made to. Nothing was lost and nothing was counted twice. The
+batches that timed out were delivered again, the events already counted were rejected by their
+markers, nothing reached the dead-letter queue, and afterwards the dashboard showed 23,376
+bookings and 23,376 cancellations: exactly what the two runs had made (the tool's own count,
+and the `BookingsCreated` metric). So for this mix the API carries at least 1,200 requests a
+second, while the counters keep up only to about 375 (90 events a second) and run behind above
+that. Raising that would mean changing how the summary is counted (several summary items added
+up when read, or one write per batch), not raising a setting.
+
+`cold-auth --tokens 50` on the freshly deployed stack, before any load:
+
+| Case | Median | Slowest |
+|---|---|---|
+| The very first request with a token (authorizer and function both start) | 1,610 ms | |
+| Cached token, one at a time | 61 ms | 153 ms |
+| Never-used token, one at a time (the authorizer runs, an instance is ready) | 117 ms | 218 ms |
+| 50 cached tokens at once, first time (the function starts instances) | 782 ms | 924 ms |
+| 50 cached tokens at once, later | 100 ms | 189 ms |
+| 50 never-used tokens at once, first time (the authorizer starts instances) | 914 ms | 948 ms |
+| 50 never-used tokens at once, later | 128 ms | 137 ms |
+
+With ten executions the earlier run could only try eight tokens. With fifty the picture is the
+one that was expected: of the first fifty never-used tokens, nine were answered in 73 to 211 ms
+and forty-one in 697 to 948 ms, and the next bursts took 128 ms. A crowd of new sign-ins
+arriving together pays one container start each, once; a running authorizer adds about 56 ms
+to the first request of a token and nothing to the others for five minutes.
 
 ### Cold starts
 
@@ -215,8 +288,13 @@ them.
 
 ### What these runs do not show
 
-* Anything above 10 concurrent executions.
-* More than six minutes of load, or more than one run of each profile.
+* Where the API itself gives way: 1,200 requests a second was the most one laptop could send
+  on schedule. Finding the knee needs several load generators, or one inside the region.
+* More than six minutes of load, or more than one run of each profile. A run that lasts hours
+  would also show what the tables' on-demand capacity and the authorizer's five-minute cache do
+  over time.
+* The analytics consumer's limit as a measurement of its own: the 90 events a second is what
+  it did in these runs, read from its invocation count.
 * A client near the region: every latency here includes a home connection to us-west-2.
 * How the system behaves with tables that already hold months of bookings (the local
   benchmarks in BOOKING_LIFECYCLE.md cover that for the booking path).

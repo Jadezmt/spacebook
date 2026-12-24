@@ -1,0 +1,1016 @@
+{
+  "tool": "bench.load_test run",
+  "api": "<api url>",
+  "target": "remote",
+  "region": "us-west-2",
+  "run": "2ba7048e",
+  "at": "2026-12-23T15:55:13",
+  "finished": "completed",
+  "settings": {
+    "phases": [
+      {
+        "label": "warm-up",
+        "rate": 25.0,
+        "seconds": 10.0,
+        "measured": false
+      },
+      {
+        "label": "25 req/s",
+        "rate": 25.0,
+        "seconds": 60.0,
+        "measured": true
+      },
+      {
+        "label": "50 req/s",
+        "rate": 50.0,
+        "seconds": 60.0,
+        "measured": true
+      },
+      {
+        "label": "100 req/s",
+        "rate": 100.0,
+        "seconds": 60.0,
+        "measured": true
+      },
+      {
+        "label": "200 req/s",
+        "rate": 200.0,
+        "seconds": 60.0,
+        "measured": true
+      },
+      {
+        "label": "400 req/s",
+        "rate": 400.0,
+        "seconds": 60.0,
+        "measured": true
+      }
+    ],
+    "arrivals": "uniform",
+    "mix": {
+      "availability": 30.0,
+      "spaces": 20.0,
+      "bookings": 14.0,
+      "limits": 10.0,
+      "book": 12.0,
+      "cancel": 12.0,
+      "contend": 2.0
+    },
+    "users": 300,
+    "rooms": 18,
+    "connections": 512,
+    "resend": 0,
+    "timeout_s": 30.0,
+    "hold_s": 2.0,
+    "seed": 1,
+    "tokens_used_before_the_run": false,
+    "late_ms": 20.0
+  },
+  "planned_requests": 46500,
+  "overall": {
+    "scheduled": 46500,
+    "sent": 46500,
+    "not_sent": 0,
+    "intended_per_s": 155.0,
+    "achieved_per_s": 154.85,
+    "success": 45570,
+    "expected_refusal": 930,
+    "platform_refusal": 0,
+    "error": 0,
+    "answers": {
+      "success": {
+        "200": 39990,
+        "201": 5580
+      },
+      "expected_refusal": {
+        "409 SLOT_TAKEN": 930
+      },
+      "platform_refusal": {},
+      "error": {}
+    },
+    "sent_again": 0,
+    "requests_sent_again": 0,
+    "attempts_refused_by_platform": 0,
+    "sent_late": 229,
+    "opened_a_connection": 116,
+    "latency_ms": {
+      "p50": 70.3,
+      "p90": 135.9,
+      "p95": 151.4,
+      "p99": 188.2,
+      "max": 711.8,
+      "mean": 83.6
+    },
+    "wire_ms": {
+      "p50": 69.9,
+      "p90": 135.1,
+      "p95": 149.7,
+      "p99": 181.8,
+      "max": 711.5,
+      "mean": 82.9
+    }
+  },
+  "endpoints": {
+    "spaces": {
+      "scheduled": 9300,
+      "sent": 9300,
+      "not_sent": 0,
+      "intended_per_s": 31.0,
+      "achieved_per_s": 30.97,
+      "success": 9300,
+      "expected_refusal": 0,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 9300
+        },
+        "expected_refusal": {},
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 48,
+      "opened_a_connection": 24,
+      "latency_ms": {
+        "p50": 61.6,
+        "p90": 132.9,
+        "p95": 145.3,
+        "p99": 182.8,
+        "max": 711.8,
+        "mean": 80.9
+      },
+      "wire_ms": {
+        "p50": 61.2,
+        "p90": 132.2,
+        "p95": 144.1,
+        "p99": 176.3,
+        "max": 711.5,
+        "mean": 80.1
+      },
+      "route": "GET /spaces"
+    },
+    "availability": {
+      "scheduled": 13950,
+      "sent": 13950,
+      "not_sent": 0,
+      "intended_per_s": 46.5,
+      "achieved_per_s": 46.46,
+      "success": 13950,
+      "expected_refusal": 0,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 13950
+        },
+        "expected_refusal": {},
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 69,
+      "opened_a_connection": 36,
+      "latency_ms": {
+        "p50": 55.8,
+        "p90": 127.9,
+        "p95": 141.6,
+        "p99": 177.7,
+        "max": 677.3,
+        "mean": 74.7
+      },
+      "wire_ms": {
+        "p50": 55.5,
+        "p90": 127.1,
+        "p95": 140.6,
+        "p99": 172.0,
+        "max": 677.0,
+        "mean": 74.0
+      },
+      "route": "GET /spaces/{id}/availability"
+    },
+    "bookings": {
+      "scheduled": 6616,
+      "sent": 6616,
+      "not_sent": 0,
+      "intended_per_s": 22.05,
+      "achieved_per_s": 22.03,
+      "success": 6616,
+      "expected_refusal": 0,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 6616
+        },
+        "expected_refusal": {},
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 31,
+      "opened_a_connection": 22,
+      "latency_ms": {
+        "p50": 63.4,
+        "p90": 134.3,
+        "p95": 147.8,
+        "p99": 192.3,
+        "max": 680.6,
+        "mean": 82.1
+      },
+      "wire_ms": {
+        "p50": 62.8,
+        "p90": 133.3,
+        "p95": 146.6,
+        "p99": 183.6,
+        "max": 680.2,
+        "mean": 81.3
+      },
+      "route": "GET /bookings"
+    },
+    "limits": {
+      "scheduled": 4650,
+      "sent": 4650,
+      "not_sent": 0,
+      "intended_per_s": 15.5,
+      "achieved_per_s": 15.49,
+      "success": 4650,
+      "expected_refusal": 0,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 4650
+        },
+        "expected_refusal": {},
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 22,
+      "opened_a_connection": 10,
+      "latency_ms": {
+        "p50": 60.9,
+        "p90": 132.5,
+        "p95": 146.0,
+        "p99": 182.5,
+        "max": 677.0,
+        "mean": 80.4
+      },
+      "wire_ms": {
+        "p50": 60.6,
+        "p90": 131.8,
+        "p95": 144.9,
+        "p99": 180.2,
+        "max": 676.8,
+        "mean": 79.6
+      },
+      "route": "GET /limits"
+    },
+    "book": {
+      "scheduled": 5580,
+      "sent": 5580,
+      "not_sent": 0,
+      "intended_per_s": 18.6,
+      "achieved_per_s": 18.58,
+      "success": 5580,
+      "expected_refusal": 0,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "201": 5580
+        },
+        "expected_refusal": {},
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 28,
+      "opened_a_connection": 13,
+      "latency_ms": {
+        "p50": 86.9,
+        "p90": 154.1,
+        "p95": 168.1,
+        "p99": 205.0,
+        "max": 569.0,
+        "mean": 103.6
+      },
+      "wire_ms": {
+        "p50": 86.4,
+        "p90": 153.3,
+        "p95": 166.7,
+        "p99": 198.5,
+        "max": 568.7,
+        "mean": 102.7
+      },
+      "route": "POST /bookings"
+    },
+    "cancel": {
+      "scheduled": 5474,
+      "sent": 5474,
+      "not_sent": 0,
+      "intended_per_s": 18.25,
+      "achieved_per_s": 18.23,
+      "success": 5474,
+      "expected_refusal": 0,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 5474
+        },
+        "expected_refusal": {},
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 26,
+      "opened_a_connection": 10,
+      "latency_ms": {
+        "p50": 77.2,
+        "p90": 146.6,
+        "p95": 159.8,
+        "p99": 198.9,
+        "max": 563.9,
+        "mean": 95.5
+      },
+      "wire_ms": {
+        "p50": 76.8,
+        "p90": 145.8,
+        "p95": 158.6,
+        "p99": 189.9,
+        "max": 563.6,
+        "mean": 94.8
+      },
+      "route": "PUT /bookings/{id}/cancel"
+    },
+    "contend": {
+      "scheduled": 930,
+      "sent": 930,
+      "not_sent": 0,
+      "intended_per_s": 3.1,
+      "achieved_per_s": 3.1,
+      "success": 0,
+      "expected_refusal": 930,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {},
+        "expected_refusal": {
+          "409 SLOT_TAKEN": 930
+        },
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 5,
+      "opened_a_connection": 1,
+      "latency_ms": {
+        "p50": 63.6,
+        "p90": 139.4,
+        "p95": 154.5,
+        "p99": 185.1,
+        "max": 321.9,
+        "mean": 82.9
+      },
+      "wire_ms": {
+        "p50": 63.2,
+        "p90": 137.7,
+        "p95": 152.0,
+        "p99": 181.3,
+        "max": 200.6,
+        "mean": 82.0
+      },
+      "route": "POST /bookings, slot taken"
+    }
+  },
+  "steps": [
+    {
+      "scheduled": 1500,
+      "sent": 1500,
+      "not_sent": 0,
+      "intended_per_s": 25.0,
+      "achieved_per_s": 24.98,
+      "success": 1470,
+      "expected_refusal": 30,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 1290,
+          "201": 180
+        },
+        "expected_refusal": {
+          "409 SLOT_TAKEN": 30
+        },
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 0,
+      "opened_a_connection": 0,
+      "latency_ms": {
+        "p50": 78.7,
+        "p90": 140.9,
+        "p95": 159.2,
+        "p99": 182.9,
+        "max": 288.7,
+        "mean": 88.2
+      },
+      "wire_ms": {
+        "p50": 78.5,
+        "p90": 140.7,
+        "p95": 158.9,
+        "p99": 182.5,
+        "max": 288.3,
+        "mean": 88.0
+      },
+      "label": "25 req/s",
+      "rate": 25.0,
+      "seconds": 60.0,
+      "starts_at": 0.0,
+      "held": true
+    },
+    {
+      "scheduled": 3000,
+      "sent": 3000,
+      "not_sent": 0,
+      "intended_per_s": 50.0,
+      "achieved_per_s": 49.98,
+      "success": 2940,
+      "expected_refusal": 60,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 2580,
+          "201": 360
+        },
+        "expected_refusal": {
+          "409 SLOT_TAKEN": 60
+        },
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 0,
+      "opened_a_connection": 0,
+      "latency_ms": {
+        "p50": 74.8,
+        "p90": 136.8,
+        "p95": 153.2,
+        "p99": 184.9,
+        "max": 307.5,
+        "mean": 84.9
+      },
+      "wire_ms": {
+        "p50": 74.5,
+        "p90": 136.6,
+        "p95": 152.9,
+        "p99": 184.7,
+        "max": 307.2,
+        "mean": 84.6
+      },
+      "label": "50 req/s",
+      "rate": 50.0,
+      "seconds": 60.0,
+      "starts_at": 60.0,
+      "held": true
+    },
+    {
+      "scheduled": 6000,
+      "sent": 6000,
+      "not_sent": 0,
+      "intended_per_s": 100.0,
+      "achieved_per_s": 99.87,
+      "success": 5880,
+      "expected_refusal": 120,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 5160,
+          "201": 720
+        },
+        "expected_refusal": {
+          "409 SLOT_TAKEN": 120
+        },
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 2,
+      "opened_a_connection": 7,
+      "latency_ms": {
+        "p50": 70.1,
+        "p90": 134.2,
+        "p95": 148.6,
+        "p99": 181.3,
+        "max": 266.4,
+        "mean": 82.1
+      },
+      "wire_ms": {
+        "p50": 69.9,
+        "p90": 134.0,
+        "p95": 148.3,
+        "p99": 181.0,
+        "max": 266.3,
+        "mean": 81.9
+      },
+      "label": "100 req/s",
+      "rate": 100.0,
+      "seconds": 60.0,
+      "starts_at": 120.0,
+      "held": true
+    },
+    {
+      "scheduled": 12000,
+      "sent": 12000,
+      "not_sent": 0,
+      "intended_per_s": 200.0,
+      "achieved_per_s": 199.98,
+      "success": 11760,
+      "expected_refusal": 240,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 10320,
+          "201": 1440
+        },
+        "expected_refusal": {
+          "409 SLOT_TAKEN": 240
+        },
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 0,
+      "opened_a_connection": 18,
+      "latency_ms": {
+        "p50": 69.2,
+        "p90": 133.5,
+        "p95": 148.0,
+        "p99": 177.3,
+        "max": 271.7,
+        "mean": 81.6
+      },
+      "wire_ms": {
+        "p50": 69.0,
+        "p90": 133.3,
+        "p95": 147.8,
+        "p99": 177.2,
+        "max": 271.6,
+        "mean": 81.3
+      },
+      "label": "200 req/s",
+      "rate": 200.0,
+      "seconds": 60.0,
+      "starts_at": 180.0,
+      "held": true
+    },
+    {
+      "scheduled": 24000,
+      "sent": 24000,
+      "not_sent": 0,
+      "intended_per_s": 400.0,
+      "achieved_per_s": 399.45,
+      "success": 23520,
+      "expected_refusal": 480,
+      "platform_refusal": 0,
+      "error": 0,
+      "answers": {
+        "success": {
+          "200": 20640,
+          "201": 2880
+        },
+        "expected_refusal": {
+          "409 SLOT_TAKEN": 480
+        },
+        "platform_refusal": {},
+        "error": {}
+      },
+      "sent_again": 0,
+      "requests_sent_again": 0,
+      "attempts_refused_by_platform": 0,
+      "sent_late": 227,
+      "opened_a_connection": 91,
+      "latency_ms": {
+        "p50": 69.9,
+        "p90": 137.3,
+        "p95": 153.4,
+        "p99": 206.0,
+        "max": 711.8,
+        "mean": 84.6
+      },
+      "wire_ms": {
+        "p50": 69.4,
+        "p90": 135.7,
+        "p95": 150.3,
+        "p99": 183.9,
+        "max": 711.5,
+        "mean": 83.3
+      },
+      "label": "400 req/s",
+      "rate": 400.0,
+      "seconds": 60.0,
+      "starts_at": 240.0,
+      "held": true
+    }
+  ],
+  "time_series": {
+    "bucket_seconds": 10.0,
+    "buckets": [
+      {
+        "t": 0.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 25.0,
+        "completed_per_s": 24.9,
+        "p50_ms": 91.3,
+        "p99_ms": 183.0,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 10.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 25.0,
+        "completed_per_s": 25.0,
+        "p50_ms": 92.3,
+        "p99_ms": 177.4,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 20.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 25.0,
+        "completed_per_s": 24.9,
+        "p50_ms": 75.9,
+        "p99_ms": 184.2,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 30.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 25.0,
+        "completed_per_s": 24.8,
+        "p50_ms": 72.4,
+        "p99_ms": 186.5,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 40.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 25.0,
+        "completed_per_s": 25.1,
+        "p50_ms": 74.8,
+        "p99_ms": 179.8,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 50.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 25.0,
+        "completed_per_s": 25.2,
+        "p50_ms": 77.1,
+        "p99_ms": 192.7,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 60.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 50.0,
+        "completed_per_s": 49.9,
+        "p50_ms": 84.9,
+        "p99_ms": 183.8,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 70.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 50.0,
+        "completed_per_s": 50.0,
+        "p50_ms": 78.0,
+        "p99_ms": 195.2,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 80.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 50.0,
+        "completed_per_s": 49.9,
+        "p50_ms": 77.0,
+        "p99_ms": 186.0,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 90.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 50.0,
+        "completed_per_s": 50.0,
+        "p50_ms": 72.5,
+        "p99_ms": 182.7,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 100.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 50.0,
+        "completed_per_s": 50.1,
+        "p50_ms": 61.7,
+        "p99_ms": 182.2,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 110.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 50.0,
+        "completed_per_s": 50.0,
+        "p50_ms": 71.3,
+        "p99_ms": 178.8,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 120.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 100.0,
+        "completed_per_s": 99.7,
+        "p50_ms": 88.0,
+        "p99_ms": 190.8,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 130.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 100.0,
+        "completed_per_s": 99.8,
+        "p50_ms": 71.4,
+        "p99_ms": 178.2,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 140.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 100.0,
+        "completed_per_s": 100.1,
+        "p50_ms": 67.8,
+        "p99_ms": 186.2,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 150.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 100.0,
+        "completed_per_s": 99.8,
+        "p50_ms": 67.6,
+        "p99_ms": 169.5,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 160.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 100.0,
+        "completed_per_s": 99.6,
+        "p50_ms": 65.4,
+        "p99_ms": 171.8,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 170.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 100.0,
+        "completed_per_s": 100.2,
+        "p50_ms": 64.4,
+        "p99_ms": 169.8,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 180.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 200.0,
+        "completed_per_s": 198.9,
+        "p50_ms": 76.7,
+        "p99_ms": 192.8,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 190.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 200.0,
+        "completed_per_s": 200.8,
+        "p50_ms": 70.8,
+        "p99_ms": 176.6,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 200.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 200.0,
+        "completed_per_s": 199.9,
+        "p50_ms": 66.2,
+        "p99_ms": 170.1,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 210.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 200.0,
+        "completed_per_s": 200.1,
+        "p50_ms": 63.6,
+        "p99_ms": 168.0,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 220.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 200.0,
+        "completed_per_s": 200.1,
+        "p50_ms": 66.0,
+        "p99_ms": 169.3,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 230.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 200.0,
+        "completed_per_s": 200.1,
+        "p50_ms": 72.4,
+        "p99_ms": 183.7,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 240.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 400.0,
+        "completed_per_s": 398.5,
+        "p50_ms": 71.0,
+        "p99_ms": 199.5,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 250.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 400.0,
+        "completed_per_s": 400.0,
+        "p50_ms": 66.7,
+        "p99_ms": 177.5,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 260.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 400.0,
+        "completed_per_s": 400.4,
+        "p50_ms": 65.2,
+        "p99_ms": 169.6,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 270.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 400.0,
+        "completed_per_s": 399.6,
+        "p50_ms": 64.4,
+        "p99_ms": 167.2,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 280.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 400.0,
+        "completed_per_s": 399.7,
+        "p50_ms": 72.1,
+        "p99_ms": 297.0,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 290.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 400.0,
+        "completed_per_s": 398.5,
+        "p50_ms": 81.7,
+        "p99_ms": 232.8,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      },
+      {
+        "t": 300.0,
+        "seconds": 10.0,
+        "scheduled_per_s": 0.0,
+        "completed_per_s": 4.4,
+        "p50_ms": null,
+        "p99_ms": null,
+        "platform_refusals": 0,
+        "errors": 0,
+        "not_sent": 0
+      }
+    ]
+  },
+  "client": {
+    "connections": 512,
+    "most_in_flight": 128,
+    "send_delay_ms": {
+      "p50": 0.1,
+      "p90": 0.2,
+      "p95": 0.5,
+      "p99": 2.9,
+      "max": 283.3,
+      "mean": 0.7
+    },
+    "sent_late": 229,
+    "sent_late_share": 0.0049,
+    "late_for_want_of_a_connection": 0,
+    "late_with_connections_free": 229,
+    "not_sent": 0,
+    "connections_reopened": 116,
+    "kept_to_schedule": true
+  },
+  "workload": {
+    "bookings_made": 5610,
+    "bookings_cancelled": 5497,
+    "cancelled_in_clean_up": 113,
+    "sent_as_a_read_instead": {
+      "cancel": 113
+    }
+  }
+}
