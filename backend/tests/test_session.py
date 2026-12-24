@@ -321,9 +321,10 @@ def test_the_pages_may_run_only_their_own_scripts(resources):
     assert rules["default-src"] == "'self'" and rules["object-src"] == "'none'" and rules["frame-ancestors"] == "'none'"
     assert rules["base-uri"] == "'self'" and rules["form-action"] == "'self'"
     # Data leaves the page only towards the site itself and the photo bucket.
-    assert re.fullmatch(r"'self' https://spacebook-photos-x\.s3\.[a-z0-9-]+\.x https://spacebook-photos-x\.s3\.x", rules["connect-src"])
+    bucket = r"https://spacebook-photos-x\.s3\.[a-z0-9-]+\.x https://spacebook-photos-x\.s3\.x"
+    assert re.fullmatch(rf"'self' {bucket}", rules["connect-src"])
     # Pictures come from the site and the photo bucket like everything else: no third party at all.
-    assert re.fullmatch(r"'self' data: blob: https://spacebook-photos-x\.s3\.[a-z0-9-]+\.x https://spacebook-photos-x\.s3\.x", rules["img-src"])
+    assert re.fullmatch(rf"'self' data: blob: {bucket}", rules["img-src"])
     hosts = set(re.findall(r"https://[^\s;]+", text))
     assert all(host.startswith(("https://spacebook-photos-x.s3.", "https://fonts.g")) for host in hosts), hosts
     assert "unsafe" not in text and "*" not in text
