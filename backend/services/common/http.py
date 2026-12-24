@@ -39,8 +39,13 @@ def _plain(value):
     raise TypeError(f"can not serialise {type(value)}")
 
 
-def respond(status: int, body: dict) -> dict:
-    return {"statusCode": status, "headers": {"Content-Type": "application/json"}, "body": json.dumps(body, default=_plain)}
+def respond(status: int, body: dict, cookie: str = None) -> dict:
+    """An answer. `cookie` is a whole Set-Cookie value (see auth.session_cookie)."""
+    headers = {"Content-Type": "application/json"}
+    if cookie:
+        headers["Set-Cookie"] = cookie
+        headers["Cache-Control"] = "no-store"      # an answer that sets a session must not be kept by anything in between
+    return {"statusCode": status, "headers": headers, "body": json.dumps(body, default=_plain)}
 
 
 def body_of(event: dict) -> dict:

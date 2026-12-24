@@ -15,6 +15,9 @@ Checks against a running API (deployed on AWS, or `python -m local.server`), ove
   presence     check in with the code a room's display would show, and without it
   release      book the slot that is running now and never check in: delay between the check-in
                deadline and the booking being released (takes the grace period, 5 minutes)
+  site         only with --site <the web app's address>: the pages load, the API answers under
+               /api, signing in there gives a cookie scripts can not read instead of a token,
+               and that cookie changes things only for requests from the web app itself
 
 It behaves like any other client: it registers its own accounts (with a password made up for
 the run), signs in, and creates the rooms it books. Uses only the standard library. The rooms
@@ -296,6 +299,94 @@ def recovery(api: str, accounts: Accounts, rooms: Rooms) -> dict:
     return result
 
 
+def cookie_of(sent: dict):
+    """(name, value, attributes in lower case) of the cookie an answer sets, or ("", "", set())."""
+    header = next((value for name, value in sent.items() if name.lower() == "set-cookie"), "")
+    first, *rest = [part.strip() for part in header.split(";")]
+    name, _, value = first.partition("=")
+    return name, value, {part.lower() for part in rest}
+
+
+def site(api: str, accounts: Accounts, rooms: Rooms) -> dict:
+    """The web app's address: the pages, the API under /api, and the session cookie."""
+    if not SITE:
+        return {"skipped": "give the web app's address with --site"}
+    result = {}
+    own, erin = {"Origin": SITE}, accounts.session("erin")
+
+    def is_page(path: str) -> bool:
+        status, body, _, sent = call("GET", f"{SITE}{path}")
+        kind = next((value for name, value in sent.items() if name.lower() == "content-type"), "")
+        return status == 200 and kind.startswith("text/html") and body.get("raw", "").lower().startswith("<!doctype html")
+
+    result["pages_load"] = {path: is_page(path) for path in ("/", "/bookings", "/spaces/some-room", "/reset-password")}
+    status, body, _, sent = call("GET", f"{SITE}/api/no/such/route")
+    result["unknown_api_route_is_not_answered_with_a_page"] = status in (403, 404) and "raw" not in body
+    headers = {name.lower(): value for name, value in call("GET", f"{SITE}/")[3].items()}
+    policy = headers.get("content-security-policy", "")
+    result["page_headers"] = {
+        "only_own_scripts": "script-src 'self';" in policy and "unsafe" not in policy,
+        "https_only": "max-age=" in headers.get("strict-transport-security", ""),
+        "not_in_a_frame": headers.get("x-frame-options") == "DENY",
+    }
+    result["spaces_through_the_site"] = call("GET", f"{SITE}/api/spaces")[0]
+
+    # Signing in as the web app does: the session comes as a cookie, the answer has no token.
+    status, body, _, sent = steady_headers(
+        "POST", f"{SITE}/api/users/login",
+        {"email": accounts.email("erin"), "password": PASSWORD, "session": "cookie"}, own)
+    name, value, flags = cookie_of(sent)
+    result["sign_in"] = status
+    result["answer_has_a_token"] = "token" in body
+    result["cookie"] = {"name": name, "flags": sorted(flag for flag in flags if not flag.startswith("max-age"))}
+    cookie = {"Cookie": f"{name}={value}"}
+
+    result["read_with_cookie"] = call("GET", f"{SITE}/api/bookings", headers=cookie)[0]
+    result["read_without_cookie"] = call("GET", f"{SITE}/api/bookings")[0]
+    result["cookie_at_the_api_address"] = call("GET", f"{api}/bookings", headers=cookie)[0]
+    result["token_through_the_site"] = call("GET", f"{SITE}/api/bookings", token=erin["token"])[0]
+
+    # Changing something with the cookie: only a request that names the site as its origin.
+    change = {"name": "erin (renamed)"}
+    profile = f"{SITE}/api/users/{erin['userId']}"
+    for label, origin in (("no_origin", {}), ("another_site", {"Origin": ELSEWHERE}), ("the_site", own)):
+        status, body, _, _ = steady_headers("PUT", profile, change, {**cookie, **origin})
+        result[f"write_with_cookie_from_{label}"] = [status, body.get("code", body.get("name"))]
+
+    # A whole booking through the site, as the web app makes it.
+    space = rooms.new("site")
+    start, end = slot_on(venue_now().date() + timedelta(days=3), 2)
+    status, booking, _, _ = steady_headers(
+        "POST", f"{SITE}/api/bookings", {"spaceId": space, "startTime": start, "endTime": end},
+        {**cookie, **own, "Idempotency-Key": f"{accounts.run}-site"})
+    result["book_with_cookie"] = status
+    if status == 201:
+        result["booking_belongs_to_the_signed_in_user"] = booking.get("userId") == erin["userId"]
+        result["cancel_with_cookie"] = steady_headers(
+            "PUT", f"{SITE}/api/bookings/{booking['bookingId']}/cancel", None, {**cookie, **own})[0]
+
+    # What the extra hop costs: the same public read at both addresses, one after the other.
+    def median_ms(url: str) -> float:
+        return round(statistics.median(call("GET", url)[2] for _ in range(15)) * 1000, 1)
+
+    result["spaces_ms"] = {"api_address": median_ms(f"{api}/spaces"), "through_the_site": median_ms(f"{SITE}/api/spaces")}
+
+    status, _, _, sent = steady_headers("POST", f"{SITE}/api/users/logout", None, {**cookie, **own})
+    name, value, flags = cookie_of(sent)
+    result["sign_out"] = [status, name, value == "" and "max-age=0" in flags]
+    return result
+
+
+def steady_headers(method: str, url: str, body=None, headers=None):
+    """`call` with headers, repeated while the request is refused by the platform. (status, body, seconds, response headers)."""
+    for attempt in range(1, 13):
+        status, payload, seconds, sent = call(method, url, body, headers)
+        if not refused(status, payload):
+            break
+        time.sleep(random.uniform(0, min(2.0, 0.1 * 2 ** attempt)))
+    return status, payload, seconds, sent
+
+
 def contention(api: str, accounts: Accounts, rooms: Rooms) -> dict:
     space = rooms.new("contention")
     names = [f"load-{n}" for n in range(CLIENTS)]
@@ -470,7 +561,7 @@ def release(api: str, accounts: Accounts, rooms: Rooms, spaces: int = 5) -> dict
             "seconds_after_deadline": {"min": values[0], "median": statistics.median(values), "max": values[-1]} if values else None}
 
 
-CHECKS = {"access": access, "recovery": recovery, "contention": contention, "idempotency": idempotency,
+CHECKS = {"access": access, "site": site, "recovery": recovery, "contention": contention, "idempotency": idempotency,
           "limits": limits, "waitlist": waitlist, "presence": presence, "release": release}
 
 if __name__ == "__main__":
@@ -480,9 +571,11 @@ if __name__ == "__main__":
     parser.add_argument("--clients", type=int, default=CLIENTS, help="simultaneous requests per slot in `contention`")
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--out", default="")
-    parser.add_argument("--origin", default=ORIGIN, help="where the web app is served (the stack's webOrigin)")
+    parser.add_argument("--site", default="", help="the web app's address (the stack's SiteUrl output), for the `site` check")
+    parser.add_argument("--origin", default="", help="an origin whose pages may call the API (default: --site, else the dev server)")
     arguments = parser.parse_args()
-    CLIENTS, ROUNDS, ORIGIN = arguments.clients, arguments.rounds, arguments.origin.rstrip("/")
+    SITE = arguments.site.rstrip("/")
+    CLIENTS, ROUNDS, ORIGIN = arguments.clients, arguments.rounds, (arguments.origin or SITE or ORIGIN).rstrip("/")
     base_url = arguments.api.rstrip("/")
     people = Accounts(base_url, uuid.uuid4().hex[:8])
     places = Rooms(base_url, people)

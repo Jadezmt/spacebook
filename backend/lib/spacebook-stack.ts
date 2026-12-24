@@ -15,6 +15,8 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cloudwatchActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
+import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import { Construct } from 'constructs';
 import * as path from 'path';
 
@@ -34,22 +36,26 @@ export class SpacebookStack extends cdk.Stack {
       ? iam.Role.fromRoleArn(this, 'SharedRole', labRoleArn, { mutable: false })
       : undefined;
 
-    // Where the web app is served:
+    // The web app is served by this stack, from the address of the distribution defined in the
+    // "Web app" section near the end. That address is the first of the origins whose pages may
+    // read the API's answers, and the one the links in mails point at. Its own pages do not
+    // need the permission (they reach the API under /api of the same address); it matters for
+    // the answers they get from elsewhere, such as the photo bucket.
+    //
+    // Pages served somewhere else may be allowed in addition:
     //   -c webOrigin=https://app.example.com      (several: comma-separated)
-    // Only pages from these origins may read the API's answers, and the links in mails point at
-    // the first one. Without the setting it is the frontend's dev server: a deployment that has
-    // no web app yet is called by scripts, which do not look at CORS headers, and a developer
-    // running the frontend locally against it still works. No other website may call it by default.
-    const webOrigins = String(this.node.tryGetContext('webOrigin') ?? 'http://localhost:5173')
+    // They call the API at its own address with a token; the session cookie is for the stack's
+    // own site only. No other website may call the API from a browser.
+    let site: cloudfront.Distribution | undefined;
+    const siteOrigin = cdk.Lazy.string({ produce: () => `https://${site!.distributionDomainName}` });
+    const otherOrigins = String(this.node.tryGetContext('webOrigin') ?? '')
       .split(',').map((origin) => origin.trim().replace(/\/+$/, '')).filter((origin) => origin);
-    for (const origin of webOrigins) {
+    for (const origin of otherOrigins) {
       if (!/^https?:\/\/[^\/*\s]+$/.test(origin)) {
         throw new Error(`webOrigin: "${origin}" is not an origin (expected scheme://host[:port], no path, no wildcard)`);
       }
     }
-    if (webOrigins.length === 0) {
-      throw new Error('webOrigin: give at least one origin, or leave the setting out');
-    }
+    const webOrigins = [siteOrigin, ...otherOrigins];
 
     // The address mail is sent from, verified in Amazon SES beforehand:
     //   -c mailFrom=no-reply@example.com
@@ -194,8 +200,9 @@ export class SpacebookStack extends cdk.Stack {
     // S3 Bucket for Space Photos
     // ────────────────────────────────────────────
 
+    const photosBucketName = `spacebook-photos-${this.account}`;
     const photosBucket = new s3.Bucket(this, 'SpacePhotosBucket', {
-      bucketName: `spacebook-photos-${this.account}`,
+      bucketName: photosBucketName,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
       autoDeleteObjects: !sharedRole, // the clean-up helper needs a role of its own
       cors: [
@@ -305,6 +312,8 @@ export class SpacebookStack extends cdk.Stack {
     const loginFn = createPythonLambda('LoginFn', 'user', 'login.handler', userEnv, hashingMemory);
     const getProfileFn = createPythonLambda('GetProfileFn', 'user', 'get_profile.handler', userEnv);
     const updateUserFn = createPythonLambda('UpdateUserFn', 'user', 'update_user.handler', userEnv, hashingMemory);
+    // Answers with a session cookie that has run out; it reads and writes nothing.
+    const logoutFn = createPythonLambda('LogoutFn', 'user', 'logout.handler', {});
 
     usersTable.grantReadWriteData(registerFn);
     usersTable.grantReadWriteData(loginFn); // counts sign-in attempts, upgrades old password hashes
@@ -642,6 +651,9 @@ export class SpacebookStack extends cdk.Stack {
       resultsCacheTtl: cdk.Duration.minutes(5),
     });
 
+    // The stage's name is written out because the web app's distribution needs it as text: a
+    // reference to the stage would make the two depend on each other.
+    const stageName = 'prod';
     const api = new apigateway.RestApi(this, 'SpacebookApi', {
       restApiName: 'SpaceBook API',
       cloudWatchRole: !sharedRole,
@@ -657,6 +669,7 @@ export class SpacebookStack extends cdk.Stack {
         authorizationType: apigateway.AuthorizationType.CUSTOM,
       },
       deployOptions: {
+        stageName,
         tracingEnabled: traced,
         // Each attempt costs a password hash; this bounds what a flood of them can cost.
         methodOptions: {
@@ -695,6 +708,8 @@ export class SpacebookStack extends cdk.Stack {
     const usersResource = api.root.addResource('users');
     usersResource.addResource('register').addMethod('POST', new apigateway.LambdaIntegration(registerFn), open);
     usersResource.addResource('login').addMethod('POST', new apigateway.LambdaIntegration(loginFn), open);
+    // Open because it has to work for a session that has already expired.
+    usersResource.addResource('logout').addMethod('POST', new apigateway.LambdaIntegration(logoutFn), open);
     // Whoever forgot a password can not sign in, and a link may be opened on a device that is not signed in.
     const passwordReset = usersResource.addResource('password-reset');
     passwordReset.addMethod('POST', new apigateway.LambdaIntegration(requestResetFn), open);
@@ -949,12 +964,118 @@ export class SpacebookStack extends cdk.Stack {
     );
 
     // ────────────────────────────────────────────
+    // Web app: one address for the pages and the API
+    // ────────────────────────────────────────────
+    //
+    //   https://<distribution>/            the built frontend, from a private bucket
+    //   https://<distribution>/api/...     the API above
+    //
+    // One address, so that a browser can keep its session in a cookie that the page's scripts can
+    // not read and that is not sent to or from any other site (services/common/auth.py). With the
+    // pages on one host and the API on another, that cookie would be a third-party cookie, and
+    // the token would have to live where scripts can reach it. The API keeps its own address as
+    // well, for programs that send a token.
+    //
+    // `python tools/publish_site.py` builds the frontend and puts it in the bucket.
+
+    const siteBucket = new s3.Bucket(this, 'SiteBucket', {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL, // only the distribution reads it
+      enforceSSL: true,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      autoDeleteObjects: !sharedRole,
+    });
+
+    const edgeFunction = (name: string, file: string, comment: string) => new cloudfront.Function(this, name, {
+      code: cloudfront.FunctionCode.fromFile({ filePath: path.join(__dirname, '..', 'edge', file) }),
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      comment,
+    });
+    const pageRequestFn = edgeFunction('PageRequestFn', 'page_request.js', 'SpaceBook: every page address loads the single page');
+    const apiRequestFn = edgeFunction('ApiRequestFn', 'api_request.js', 'SpaceBook: session cookie to Authorization header for /api');
+
+    // What the pages may load and where they may send data. The session cookie already keeps an
+    // injected script from reading the token; this keeps one from running in the first place
+    // (only scripts from this address, none inline) and from sending what it sees elsewhere.
+    // Photos are read from, and uploaded straight to, the photo bucket. The bucket is named by
+    // its text, not by reference: it lists this site among its allowed origins, and the two
+    // would depend on each other. A room without a photo of its own is shown with a stock
+    // picture that the frontend links to at images.unsplash.com, so images (only images) may
+    // also come from there.
+    const photoHosts = [
+      `https://${photosBucketName}.s3.${this.region}.${this.urlSuffix}`,
+      `https://${photosBucketName}.s3.${this.urlSuffix}`,
+    ].join(' ');
+    const contentSecurityPolicy = [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' https://fonts.googleapis.com",
+      'font-src https://fonts.gstatic.com',
+      `img-src 'self' data: blob: ${photoHosts} https://images.unsplash.com`,
+      `connect-src 'self' ${photoHosts}`,
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join('; ');
+    const pageHeaders = new cloudfront.ResponseHeadersPolicy(this, 'PageHeaders', {
+      comment: 'SpaceBook: what the pages may load, and https only',
+      securityHeadersBehavior: {
+        contentSecurityPolicy: { contentSecurityPolicy, override: true },
+        contentTypeOptions: { override: true },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        referrerPolicy: { referrerPolicy: cloudfront.HeadersReferrerPolicy.SAME_ORIGIN, override: true },
+        strictTransportSecurity: { accessControlMaxAge: cdk.Duration.days(365), override: true },
+      },
+    });
+
+    site = new cloudfront.Distribution(this, 'Site', {
+      comment: 'SpaceBook: web app and API',
+      defaultRootObject: 'index.html',
+      priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+      defaultBehavior: {
+        origin: origins.S3BucketOrigin.withOriginAccessControl(siteBucket),
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        responseHeadersPolicy: pageHeaders,
+        functionAssociations: [{ function: pageRequestFn, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+      },
+      additionalBehaviors: {
+        '/api/*': {
+          // Named through the API's id only: the stage (and through it every route) already
+          // depends on this distribution, whose address is among the allowed origins.
+          origin: new origins.HttpOrigin(`${api.restApiId}.execute-api.${this.region}.${this.urlSuffix}`, {
+            originPath: `/${stageName}`,
+          }),
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED, // every answer is the caller's own
+          originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+          functionAssociations: [{ function: apiRequestFn, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+        },
+      },
+    });
+
+    // ────────────────────────────────────────────
     // Outputs
     // ────────────────────────────────────────────
 
+    new cdk.CfnOutput(this, 'SiteUrl', {
+      value: `https://${site.distributionDomainName}`,
+      description: 'The web app; the API is under /api of the same address',
+    });
+
+    new cdk.CfnOutput(this, 'SiteBucketName', {
+      value: siteBucket.bucketName,
+      description: 'Where the built frontend goes (python tools/publish_site.py)',
+    });
+
+    new cdk.CfnOutput(this, 'SiteDistributionId', {
+      value: site.distributionId,
+      description: 'The distribution in front of the web app and the API',
+    });
+
     new cdk.CfnOutput(this, 'ApiUrl', {
       value: api.url,
-      description: 'SpaceBook API Gateway URL',
+      description: "The API's own address, for programs that send a token",
     });
 
     new cdk.CfnOutput(this, 'PhotosBucketName', {

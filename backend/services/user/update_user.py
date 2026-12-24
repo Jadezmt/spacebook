@@ -14,4 +14,6 @@ def handler(event, context):
         raise Forbidden("This account does not belong to you")
     user = users.update(user_id, body_of(event))
     shown = ("userId", "name", "email", "role", "emailVerified", "signedOut")
-    return respond(200, {name: user.get(name) for name in shown})
+    # A new password ended every session; the cookie this browser holds is one of them.
+    cookie = auth.no_session_cookie() if user.get("signedOut") else None
+    return respond(200, {name: user.get(name) for name in shown}, cookie=cookie)

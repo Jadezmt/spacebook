@@ -21,6 +21,9 @@ PUBLIC = {
     # Whoever forgot a password can not sign in, and a link from a mail may be opened on a device
     # that is not signed in: the token in the link is what these three check.
     ("POST", "/users/password-reset"), ("POST", "/users/password-reset/confirm"), ("POST", "/users/verify-email"),
+    # Answers with a cookie that has run out and does nothing else; it has to work for a session
+    # that has already expired.
+    ("POST", "/users/logout"),
 }
 
 

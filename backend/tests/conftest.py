@@ -67,6 +67,9 @@ def quiet(time):
     runtime.drop_tables(tables)
 
 
+SITE_HOST = "localhost:5173"     # where a development machine serves the web app
+
+
 class Http:
     """Whole requests: through the route table of the synthesized stack and, where a route is protected, the authorizer."""
 
@@ -88,6 +91,25 @@ class Http:
     def call(self, method, path, body=None, token=None, query=None, headers=None):
         status, _, answer = self.raw(method, path, body, token, query, headers)
         return status, answer
+
+    def site(self, method, path, body=None, cookie=None, origin=None, headers=None):
+        """
+        A request to the web app's address under /api, as a browser sends it: with the cookie it
+        was given, if any, and for anything but a read with the origin of the page that sent it
+        (the site's own unless `origin` says otherwise; "" for none). (status, headers, body).
+        """
+        import json
+        from local import server
+        headers = {"Host": SITE_HOST, **(headers or {})}
+        if cookie:
+            headers["Cookie"] = cookie
+        if origin is None and method not in server.READ_ONLY:
+            origin = f"http://{SITE_HOST}"
+        if origin:
+            headers["Origin"] = origin
+        status, sent, text = server.through_site(
+            self.routes, method, path, headers, None, json.dumps(body) if body is not None else None)
+        return status, sent, json.loads(text)
 
     def sign_up(self, name: str, password: str = "correct horse", admin: bool = False):
         """Register and sign in. Returns (user id, token)."""

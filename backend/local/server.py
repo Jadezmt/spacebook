@@ -1,6 +1,6 @@
 """
 Serve the API on http://localhost:3000 against DynamoDB Local, with streams, timers and the
-analytics queue running in-process. The frontend's default API URL already points here.
+analytics queue running in-process. The frontend's dev server passes /api on to here.
 
     python -m local.server            # from backend/, after `npx cdk synth -q`
     python -m local.server --fresh    # start from empty tables with demo data
@@ -10,6 +10,12 @@ from the synthesized CloudFormation template, so what answers here is what the s
 deploy. A protected route goes through the authorizer function first, as it does on API Gateway
 (without the caching). Preflight requests and the refusals API Gateway would produce itself get
 the CORS headers API Gateway would give them.
+
+A deployment has two addresses: API Gateway's own, where a caller sends a token, and the web
+app's, where everything under /api first passes the site's front door, which turns a signed-in
+browser's cookie into that token (edge/api_request.js). Here they are one port: a path under
+/api gets the front door's treatment (`front_door` below, the same rules), any other path is
+API Gateway's own address and ignores cookies as it does there.
 
 Mail goes to an in-process mailbox and is printed here, so that a reset or confirmation link can
 be opened. Which origins may call (WEB_ORIGINS, default the frontend's dev server) and whether
@@ -115,6 +121,43 @@ def authorize(headers: dict):
     return reply.get("context", {}) if allowed else None
 
 
+READ_ONLY = ("GET", "HEAD", "OPTIONS")
+
+
+def front_door(method: str, headers: dict):
+    """
+    What the site's front door does to a request under /api before API Gateway sees it:
+    (the headers to pass on, None), or (None, the refusal to answer with). The rules are those
+    of edge/api_request.js, except that a development machine has no https and its cookie has
+    the plain name (see common/auth.py).
+    """
+    from http.cookies import CookieError, SimpleCookie
+
+    from common import auth
+    passed = {name: value for name, value in headers.items() if name.lower() != "cookie"}
+    sent = {name.lower(): value for name, value in headers.items()}
+    if sent.get("authorization"):
+        return passed, None
+    if method not in READ_ONLY:
+        host, origin = sent.get("host", ""), sent.get("origin", "")
+        if not host or origin.partition("://")[2] != host:
+            refusal = {"error": "This request did not come from the SpaceBook web app", "code": "CROSS_SITE"}
+            return None, (403, {"Content-Type": "application/json", "Cache-Control": "no-store"}, json.dumps(refusal))
+    try:
+        cookie = SimpleCookie(sent.get("cookie", "")).get(auth.session_cookie_name())
+    except CookieError:
+        cookie = None
+    if cookie is not None and cookie.value:
+        passed["Authorization"] = f"Bearer {cookie.value}"
+    return passed, None
+
+
+def through_site(routes: list, method: str, path: str, headers: dict, query: dict = None, body: str = None):
+    """Answer one request made to the web app's address: `path` is what follows /api."""
+    passed, refusal = front_door(method, headers)
+    return refusal or dispatch(routes, method, path or "/", passed, query, body)
+
+
 def dispatch(routes: list, method: str, path: str, headers: dict, query: dict = None, body: str = None):
     """Answer one request: (status, headers, body text)."""
     for route_method, pattern, names, function, protected, resource in routes:
@@ -162,8 +205,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(204, preflight_headers(self.headers.get("Origin") or ""), "")
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode() if length else None
-        self._send(*dispatch(
-            self.routes, self.command, url.path, dict(self.headers.items()), dict(parse_qsl(url.query)), body))
+        headers, query = dict(self.headers.items()), dict(parse_qsl(url.query))
+        if url.path == "/api" or url.path.startswith("/api/"):
+            return self._send(*through_site(self.routes, self.command, url.path[4:], headers, query, body))
+        self._send(*dispatch(self.routes, self.command, url.path, headers, query, body))
 
     do_GET = do_POST = do_PUT = do_DELETE = do_OPTIONS = _handle
 

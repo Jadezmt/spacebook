@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { signIn } from '../api';
 import { API_URL } from '../config';
 
 export default function Login({ user, onLogin }) {
@@ -50,14 +51,10 @@ export default function Login({ user, onLogin }) {
         setIsRegister(false);
         setName('');
       } else {
-        const res = await fetch(`${API_URL}/users/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }),
-        });
+        // The session arrives as a cookie this code never sees; the answer says who signed in.
+        const res = await signIn(email, password);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Login failed');
-        localStorage.setItem('token', data.token);
         onLogin({
           userId: data.userId, name: data.name, email: data.email, role: data.role,
           emailVerified: data.emailVerified, emailVerification: data.emailVerification,

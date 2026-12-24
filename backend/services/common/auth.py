@@ -7,6 +7,11 @@ after a few hours. API Gateway hands every request's token to the authorizer fun
 the route. Those functions never see the signing key or the token; they read `principal(event)`
 and take the caller's identity from nowhere else, in particular not from the request body.
 
+A program that calls the API sends the token itself, in the Authorization header. The web app
+never holds it: it asks for the session as a cookie that the page's scripts can not read (see
+"the browser's session" below), and the site's front door turns that cookie into the same
+header before the request reaches API Gateway (edge/api_request.js).
+
 Passwords are stored as salted scrypt hashes. Hashes made by the first version of the system
 (unsalted SHA-256) still verify, and are replaced the next time their owner signs in.
 """
@@ -17,7 +22,7 @@ import json
 import os
 from dataclasses import dataclass
 
-from common import clock, config, keys
+from common import aws, clock, config, keys
 from common.errors import Forbidden, Unauthenticated
 
 # ───────────────────────── passwords ─────────────────────────
@@ -108,6 +113,43 @@ def verify(token: str) -> dict:
     if claims["exp"] <= clock.epoch():
         raise InvalidToken("expired")
     return claims
+
+
+# ───────────────────────── the browser's session ─────────────────────────
+#
+# A token kept where the page's scripts can read it (localStorage) can be copied by any script
+# that gets to run in the page, and then used from anywhere until it expires. Handed over as a
+# cookie instead:
+#
+#   HttpOnly          scripts can not read it, so an injected script can not carry it off
+#   Secure            it is never sent over plain http
+#   SameSite=Strict   it is not sent with a request that another site started
+#   __Host- prefix    browsers accept such a cookie only over https, for exactly this host and
+#                     Path=/, so no other host or page can plant or replace one
+#
+# The page and the API have to be one site for this, which is why the stack serves both from one
+# address. A development machine serves them over plain http, where a browser refuses both
+# Secure and the prefix, so there the cookie is called `session` and is not marked Secure.
+
+def session_cookie_name() -> str:
+    return "__Host-session" if aws.on_lambda() else "session"
+
+
+def _cookie(value: str, seconds: int) -> str:
+    parts = [f"{session_cookie_name()}={value}", "Path=/", f"Max-Age={int(seconds)}", "HttpOnly", "SameSite=Strict"]
+    if aws.on_lambda():
+        parts.append("Secure")
+    return "; ".join(parts)
+
+
+def session_cookie(token: str, expires: int) -> str:
+    """The Set-Cookie value that gives a browser the session. It lasts as long as the token does."""
+    return _cookie(token, max(0, expires - clock.epoch()))
+
+
+def no_session_cookie() -> str:
+    """The Set-Cookie value that makes a browser forget the session."""
+    return _cookie("", 0)
 
 
 # ───────────────────────── the caller of a request ─────────────────────────

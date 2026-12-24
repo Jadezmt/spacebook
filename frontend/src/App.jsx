@@ -14,7 +14,7 @@ import Display from './pages/Display';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import VerifyEmail from './pages/VerifyEmail';
-import { apiFetch, SIGNED_OUT } from './api';
+import { apiFetch, forgetSession, SIGNED_OUT } from './api';
 import './App.css';
 
 export default function App() {
@@ -24,13 +24,16 @@ export default function App() {
   const navigate = useNavigate();
 
   useEffect(() => {
+    // Who signed in here last. Whether that session still exists is the server's to say: the
+    // first request it refuses ends it (see apiFetch).
     const stored = localStorage.getItem('user');
-    if (stored && localStorage.getItem('token')) {
+    if (stored) {
       setUser(JSON.parse(stored));
     }
+    localStorage.removeItem('token');   // earlier versions of this app kept the token here
   }, []);
 
-  // The server stopped accepting our token (it expired, or the password was changed).
+  // The server stopped accepting our session (it expired, or the password was changed).
   useEffect(() => {
     const signedOut = () => {
       setUser(null);
@@ -115,14 +118,13 @@ export default function App() {
 
   const handleLogout = useCallback(() => {
     setUser(null);
-    localStorage.removeItem('user');
-    localStorage.removeItem('token');
+    forgetSession();
   }, []);
 
   // Add what is now known about the signed-in account to what the browser remembers of it.
   const updateUser = useCallback((changes) => {
     const stored = localStorage.getItem('user');
-    if (!stored || !localStorage.getItem('token')) return;   // signed out in the meantime
+    if (!stored) return;   // signed out in the meantime
     const updated = { ...JSON.parse(stored), ...changes };
     setUser(updated);
     localStorage.setItem('user', JSON.stringify(updated));

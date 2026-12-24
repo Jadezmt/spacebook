@@ -174,7 +174,6 @@ describe('the reminder for an unconfirmed account', () => {
   });
 
   it('sends the link again as the signed-in user', async () => {
-    localStorage.setItem('token', 'abc');
     const fetchMock = vi.fn(async () => reply(200, { emailVerified: false, sent: true }));
     vi.stubGlobal('fetch', fetchMock);
     await show('/', <VerifyNotice user={account} onConfirmed={vi.fn()} />, '/');
@@ -183,7 +182,8 @@ describe('the reminder for an unconfirmed account', () => {
     await act(async () => container.querySelector('button').click());
 
     expect(fetchMock.mock.calls[0][0]).toBe(`${API_URL}/users/verify-email/resend`);
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer abc' } });
+    // Who is asking is in the session cookie the browser attaches, not in anything the page sends.
+    expect(fetchMock.mock.calls[0][1]).toEqual({ method: 'POST', headers: {} });
     expect(container.textContent).toContain('Sent.');
   });
 

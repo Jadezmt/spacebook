@@ -33,6 +33,14 @@ A later change closed three gaps that the first version of this work listed unde
 | Whose address it is | Anyone could register any email address. | An address is confirmed with a mailed link. A deployment can refuse to let an unconfirmed account book. |
 | Which pages may call the API | Any: every answer said `Access-Control-Allow-Origin: *`. | The origins the deployment names. |
 
+And a third closed the one that was left as "a change of hosting":
+
+| Area | Before | Now |
+|---|---|---|
+| Where the browser keeps its session | The token in `localStorage`, where any script running in the page can read it and send it anywhere. | A cookie the page's scripts can not read. The stack serves the web app and the API from one address, which is what makes that cookie possible. |
+| Where the web app is served | Not by the stack: built by hand and put wherever its operator hosted it. | A private bucket behind a CloudFront distribution; the API is under `/api` of the same address. |
+| What the pages may load | Anything. | Scripts from the site itself only, none inline (a content security policy). |
+
 ## Design
 
 ### Signing in
@@ -44,6 +52,10 @@ configuration, and only two functions may read it: the one that signs and the on
 
 Verification compares the token's header with the exact header the system writes, so a token
 that names another algorithm (or `none`) is rejected before its signature is looked at.
+
+A program gets the token in the answer and sends it in the `Authorization` header. The web app
+asks for the session as a cookie instead and never sees the token; see
+[The browser's session](#the-browsers-session).
 
 ### The authorizer
 
@@ -57,9 +69,9 @@ API Gateway calls `user/authorizer.py` before the function behind any protected 
 
 Decisions that follow from how API Gateway works:
 
-* **Protected by default.** The authorizer is the API's default; nine routes opt out (register,
-  sign in, the three that work with a link from a mail, and reading spaces, availability and
-  reviews). A test reads the synthesized template and fails if any other route is open.
+* **Protected by default.** The authorizer is the API's default; ten routes opt out (register,
+  sign in, sign out, the three that work with a link from a mail, and reading spaces,
+  availability and reviews). A test reads the synthesized template and fails if any other route is open.
 * **The answer is cached for five minutes per token**, so the authorizer and its read of the
   account run once per user per period, not once per request. The price: a revoked token or a
   changed role takes up to five minutes to take effect.
@@ -73,6 +85,78 @@ Decisions that follow from how API Gateway works:
 
 Functions read `auth.principal(event)`. If a function is ever reached without the authorizer,
 that call refuses the request rather than falling back to anything the caller sent.
+
+### The browser's session
+
+A token in `localStorage` is readable by every script that runs in the page. One injected
+script (a dependency gone bad, a field that is displayed without escaping) can send it to
+another machine, where it works until it expires. So the web app does not hold the token:
+
+```
+POST /api/users/login  {"email": ..., "password": ..., "session": "cookie"}
+
+200  {"userId": ..., "name": ..., "role": ..., "expiresAt": ...}          (no token)
+Set-Cookie: __Host-session=<token>; Path=/; Max-Age=28800; HttpOnly; SameSite=Strict; Secure
+```
+
+| Part of the cookie | What it prevents |
+|---|---|
+| `HttpOnly` | Scripts can not read it, so an injected script has nothing to carry off. |
+| `Secure` | It is never sent over plain http. |
+| `SameSite=Strict` | The browser does not send it with a request that another site started. |
+| `__Host-` in the name | Browsers accept such a cookie only over https, for exactly this host and `Path=/`: no other host or page can plant one or replace it. |
+| `Max-Age` | It runs out with the token inside it. |
+
+**One address.** A browser sends such a cookie reliably only to the site the page itself came
+from. With the pages on one host and the API on another it would be a third-party cookie, which
+Safari and Firefox block or isolate. So the stack now serves both: a CloudFront distribution
+with the built frontend (from a private bucket) at `/` and the API at `/api/*`.
+
+**The API did not change.** API Gateway's authorizer still reads the `Authorization` header and
+knows nothing about cookies. A small function at the distribution (`backend/edge/api_request.js`,
+a CloudFront Function) is the one place where the cookie becomes that header:
+
+1. `/api/bookings` becomes `/bookings`.
+2. A request that sends its own `Authorization` header is passed on as it is: that is a
+   program, and nothing a browser attaches by itself is involved.
+3. Any other request that changes something (not `GET`, `HEAD` or `OPTIONS`) must name the site
+   as its `Origin`, or it is answered `403 CROSS_SITE` there and then.
+4. The session cookie, if there is one, is written into the `Authorization` header.
+5. No cookie is passed on to the API.
+
+Alternatives that were not taken: a request authorizer that reads the cookie itself would have
+needed a second way in for programs, and API Gateway caches such an authorizer's answer by
+headers that must all be present. Keeping the token authorizer and translating in front of it
+left the authorizer, its cache, every function and every existing test as they were.
+
+**Requests from other sites.** A header has to be added by code; a cookie is attached by the
+browser on its own, also to a request that a page on another site makes the browser send. Two
+independent things stand in the way: `SameSite=Strict`, enforced by the browser, and rule 3,
+enforced at the distribution. Rule 3 also covers a browser that is not signed in: without it
+another site could submit a sign-in form here and leave its visitor signed in to an account of
+that site's choosing.
+
+**The API's own address still exists** (`<id>.execute-api.<region>.amazonaws.com`), for programs.
+It ignores cookies: a request there is authenticated by the header or not at all.
+
+**Signing out** (`POST /users/logout`) answers with the same cookie, emptied and expired. The
+token itself is not cancelled, because the server keeps no list of tokens; it was never anywhere
+but in that cookie. A new password, or a password reset, ends every session of the account and
+takes the cookie back in the same answer.
+
+**What the page still remembers** is who signed in (name, email, role), in `localStorage`, to
+draw the navigation bar. It grants nothing: the first request the server refuses clears it.
+
+**What the pages may load.** The cookie keeps an injected script from taking the token; it does
+not keep one from acting while the page is open. The distribution therefore sends a content
+security policy with every page: scripts only from the site itself and none inline, connections
+only to the site and the photo bucket, no plugins, no framing, plus `Strict-Transport-Security`.
+
+**On a development machine** there is no https, and a browser refuses both `Secure` and the
+`__Host-` prefix over plain http. There the cookie is called `session` and is not marked
+`Secure`; the dev server passes `/api` on to the local API, which applies the same five rules
+to a path under `/api` (`local/server.py`, `front_door`) and ignores cookies on any other path,
+as API Gateway's own address does.
 
 ### Passwords and guessing
 
@@ -157,9 +241,13 @@ not make the system deliver a message of the registrant's choosing.
 
 ### Which pages may call the API
 
-The allowed origins are a deployment setting: `-c webOrigin=https://app.example.com`, or several
-separated by commas. The first one is also where the links in mails point. It is applied in four
-places that used to say "any origin":
+The stack's own web app does not need this permission for the API: its pages call `/api` of the
+address they came from, which is not a cross-origin request. Its address is nevertheless the
+first allowed origin, because the pages upload photos straight to the photo bucket, and it is
+where the links in mails point. Pages served somewhere else can be allowed in addition
+(`-c webOrigin=https://app.example.com`, several separated by commas); they call the API at its
+own address with a token, since the session cookie belongs to the stack's site. The list is
+applied in four places that used to say "any origin":
 
 | Where | With one origin | With several |
 |---|---|---|
@@ -171,11 +259,10 @@ places that used to say "any origin":
 An origin that is not on the list is never named and there is no `*`; a browser on any other
 page reads the answer as a refusal. The functions compare the whole origin, not a prefix.
 
-**Without the setting, the allowed origin is `http://localhost:5173`**, the frontend's dev
-server. A deployment that was not told where its web app is has none yet: it is called by
-scripts, which do not look at CORS headers, and by a developer running the frontend locally,
-which keeps working. No other website can call it. Keeping `*` as the default would have left
-the gap open in exactly the deployments nobody configured.
+**Without the setting, the stack's own site is the only allowed origin.** No other website can
+call the API from a browser. (The local server allows `http://localhost:5173`, the frontend's dev
+server.) No answer carries `Access-Control-Allow-Credentials`, so even an allowed origin can not
+make a browser send the session cookie across sites.
 
 CORS decides which pages a browser lets read an answer. It is not what protects the API: a
 request without a valid token is refused whatever its origin.
@@ -336,7 +423,7 @@ read the links from it.
 |---|---|
 | `test_recovery.py` | A reset from the mailed link works, and the old token, the old password and a lock-out stop applying. A link works once, also when used eight times at the same moment; it expires; a wrong, edited, foreign, used or old link gets one answer. Asking for a reset answers identically (status, headers, body, and not before the fixed time) for a known and an unknown address, when the allowance is used up and when the mail is refused, and sends nothing for the unknown one. Forty simultaneous requests send three mails. The table holds hashes and never a token, and no answer shows them. Without a sender nothing is sent and the log shows neither link nor address. Registration mails a link that confirms the address; it can be sent again a limited number of times; a new address needs the password, is unconfirmed, and kills the links mailed to the old one. An account from before signs in unconfirmed. Where confirmation is required an unconfirmed account can not book or join a waitlist but can read, and can book the moment the link is opened. |
 | `test_cors.py` | With one origin every answer names it and nothing else: a normal answer, a refusal by a function, a 401 before any function ran. With several, a function names the asking origin only if it is on the list, and a gateway refusal names only the first. Every route of the stack is called with and without a token from a foreign origin, `*` and `null`: none is ever allowed. The synthesized template has no `*` left in the preflight methods, the gateway responses or the bucket. |
-| `test_auth.py` | The public list now has nine routes, each added with its reason. |
+| `test_auth.py` | The public list now has ten routes, each added with its reason. |
 
 The frontend has 20 more tests (35): reading the token from a link, when the reminder is shown,
 and the four pages rendered the way the app renders them, including that a confirmation link is
@@ -350,6 +437,27 @@ passed for a good reason: a wrong reset link is refused twice, by a cheap compar
 password is hashed and by the conditional write, so a fault in only one of the two does not
 show. A fault in both does, and so does a write without its condition as soon as one link is
 used twice at the same moment.
+
+### The browser's session
+
+19 more backend tests (`test_session.py`, 258 in total) and 16 more in the frontend (54).
+
+| File | What it shows |
+|---|---|
+| `test_session.py` | Signing in as the web app does gives a cookie with every attribute in the table above and an answer without a token; a program still gets the token and no cookie; a wrong password sets nothing. On AWS the cookie is `Secure` and `__Host-`, and a cookie never outlives its token. The cookie signs requests under `/api` and means nothing at the API's own address. Only the session cookie counts, and only with a token this server signed. The function behind a route never sees a cookie. A change is refused from no origin, another origin, and origins that merely contain the site's name, with or without a session, so another site can not sign its visitor in here either. A caller with its own token is not asked for an origin. Signing out, a new password and a password reset each take the cookie back, and the old cookie is refused afterwards. The local server treats `/api/...` as the site and any other path as the API, over real HTTP. The synthesized stack: one distribution, the pages from a bucket that only it can read, `/api/*` to the API's stage with nothing cached and the edge function in front, and a content security policy without `unsafe` or `*`. |
+| `frontend/src/__tests__/edge.test.js` | The two CloudFront functions, loaded from the files the stack deploys: the prefix comes off only as a whole path part; the cookie becomes the header; no cookie is ever passed on; only the `__Host-` name counts; a caller's own header is left alone; changes need the site's origin and are refused for six kinds of other origin; reads are not asked for one; every page address loads the single page and files are left alone. |
+| `frontend/src/__tests__/api.test.js` | The web app sends no token and no header of its own, asks for the session as a cookie, stores nothing but who signed in, and on a refused session or a sign-out forgets that and has the server expire the cookie, also when the server can not be reached. |
+
+30 deliberate faults were tried (15 in the backend, 4 in the stack, 11 in the edge functions and
+the frontend): each cookie attribute dropped or weakened, the token left in the answer, the
+cookie accepted under a plain name or at the API's own address, the origin check removed or
+loosened to "contains", cookies passed on, the cache turned on for `/api`, the bucket made
+public, inline scripts allowed, and so on. 29 failed a test. The one that did not (`/api`
+matched as a prefix instead of a path part, in the local server only) changes no answer: the
+path it lets through matches no route.
+
+The edge functions run in CloudFront's own JavaScript runtime, which the tests do not have;
+they are run there by the checks in [On AWS](#on-aws).
 
 ## Results
 
@@ -534,31 +642,32 @@ Locally, as described in the first document. The demo accounts are `demo-user@ex
 `demo-admin@example.com`, password `password`. To try the check-in code: sign in as the admin,
 open a room, choose *Require code*, and open the display link in another window.
 
-The frontend's API address comes from `VITE_API_URL`; for the local server:
-
-```
-VITE_API_URL=http://localhost:3000 npm run dev
-```
+The frontend calls the API under `/api` of its own address. `npm run dev` serves it on
+`http://localhost:5173` and passes `/api` on to the local server on port 3000 (another target:
+`API_TARGET=http://localhost:3001 npm run dev`). Use Chrome or Firefox: the local session cookie
+relies on nothing a browser refuses over plain http, but Safari has not been tried.
 
 The local server prints every mail it would send, so a reset or confirmation link can be copied
-from its terminal. It allows pages from `http://localhost:5173`; start it with
+from its terminal. The links point at `http://localhost:5173`; start the server with
 `WEB_ORIGINS=http://localhost:5174` if the frontend runs elsewhere, and with
 `REQUIRE_VERIFIED_EMAIL=true` to try the booking requirement (the demo accounts are confirmed).
 
-On AWS the stack is deployed as before. It creates two secrets and one more table. An existing
-deployment's accounts keep working: their passwords are re-hashed as they sign in, and they
-count as unconfirmed until they open a confirmation link. Three settings are given at deployment:
+On AWS the stack creates the site next to the API; the built frontend is put there with one
+more command. An existing deployment's accounts keep working: their passwords are re-hashed as
+they sign in, and they count as unconfirmed until they open a confirmation link.
 
 ```
-# webOrigin             where the web app is served; several: comma-separated
 # mailFrom              the sender, an address verified in Amazon SES (or one of a verified domain)
 # requireVerifiedEmail  optional; default: true with mailFrom, false without
-npx cdk deploy -c webOrigin=https://app.example.com -c mailFrom=no-reply@example.com
+# webOrigin             optional; pages served elsewhere that may also call the API, comma-separated
+npx cdk deploy -c mailFrom=no-reply@example.com
+python tools/publish_site.py
 ```
 
-Without `webOrigin` only `http://localhost:5173` may call the API from a browser, and links in
-mails point there. Without `mailFrom` no mail is sent and nothing depends on a confirmed
-address. The stack refuses to synthesize `requireVerifiedEmail=true` without `mailFrom`.
+The deployment prints `SiteUrl`, the address of the web app; links in mails point there, and
+only its pages may call the API from a browser. Without `mailFrom` no mail is sent and nothing
+depends on a confirmed address. The stack refuses to synthesize `requireVerifiedEmail=true`
+without `mailFrom`.
 
 With `mailFrom`, booking requires a confirmed address unless told otherwise, and confirming
 depends on mail arriving. For a first deployment add `-c requireVerifiedEmail=false`, register,

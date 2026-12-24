@@ -101,30 +101,32 @@ def test_a_preflight_request_is_answered_like_api_gateway_answers_it(monkeypatch
         assert "Authorization" in headers["Access-Control-Allow-Headers"] and "PUT" in headers["Access-Control-Allow-Methods"]
 
 
-def test_nothing_in_the_synthesized_stack_allows_every_origin():
+def test_the_synthesized_stack_allows_its_own_site_and_nothing_else():
+    """Without -c webOrigin the one allowed origin is the address of the stack's own distribution."""
     resources = json.loads(runtime.TEMPLATE.read_text())["Resources"]
-    origins = set()
-    functions = gateway = preflights = 0
+    (distribution,) = [name for name, resource in resources.items() if resource["Type"] == "AWS::CloudFront::Distribution"]
+    domain = {"Fn::GetAtt": [distribution, "DomainName"]}
+    site = {"Fn::Join": ["", ["https://", domain]]}
+    quoted = {"Fn::Join": ["", ["'https://", domain, "'"]]}      # as a header value in API Gateway's notation
+
+    functions = gateway = preflights = buckets = 0
     for resource in resources.values():
         kind, properties = resource["Type"], resource.get("Properties", {})
         if kind == "AWS::Lambda::Function" and str(properties.get("Runtime", "")).startswith("python"):
             functions += 1
-            origins.add(properties["Environment"]["Variables"]["WEB_ORIGINS"])
-    assert functions > 30 and len(origins) == 1, "every function is told the same origins"
-    configured = origins.pop().split(",")
-    assert configured and all(re.fullmatch(r"https?://[^/*\s]+", origin) for origin in configured)
-
-    for resource in resources.values():
-        kind, properties = resource["Type"], resource.get("Properties", {})
+            assert properties["Environment"]["Variables"]["WEB_ORIGINS"] == site, "every function is told the same origin"
         if kind == "AWS::ApiGateway::GatewayResponse":
             gateway += 1
-            assert properties["ResponseParameters"][f"gatewayresponse.header.{ALLOW}"] == f"'{configured[0]}'"
+            assert properties["ResponseParameters"][f"gatewayresponse.header.{ALLOW}"] == quoted
         if kind == "AWS::ApiGateway::Method" and properties["HttpMethod"] == "OPTIONS":
             preflights += 1
             answer = properties["Integration"]["IntegrationResponses"][0]["ResponseParameters"]
-            assert answer[f"method.response.header.{ALLOW}"] == f"'{configured[0]}'"
+            assert answer[f"method.response.header.{ALLOW}"] == quoted
+            assert not any("Allow-Credentials" in name for name in answer), "the session cookie never crosses sites"
         if kind == "AWS::S3::Bucket" and "CorsConfiguration" in properties:
+            buckets += 1
             for rule in properties["CorsConfiguration"]["CorsRules"]:
-                assert rule["AllowedOrigins"] == configured
-    assert gateway == 2 and preflights > 10
+                assert rule["AllowedOrigins"] == [site]
+    assert functions > 30 and gateway == 2 and preflights > 10 and buckets == 1
+    assert "Allow-Credentials" not in json.dumps(resources)
     assert f'{ALLOW}": "\'*\'"' not in json.dumps(resources)

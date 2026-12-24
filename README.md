@@ -52,7 +52,8 @@ context and would not change, nor would the rules about who may touch what.
 
 | Layer        | Technology                          |
 |--------------|-------------------------------------|
-| Frontend     | React (Vite); a static build, hosting is not part of the stack |
+| Frontend     | React (Vite), served from a private S3 bucket through CloudFront |
+| Front door   | Amazon CloudFront: the web app at `/`, the API at `/api`, one address |
 | API Layer    | AWS API Gateway (Lambda Proxy)      |
 | Compute      | AWS Lambda (Python 3.12)            |
 | Database     | AWS DynamoDB (with GSI for search, streams, transactions) |
@@ -69,8 +70,7 @@ context and would not change, nor would the rules about who may touch what.
 │   │   ├── components/      # Reusable UI components
 │   │   ├── pages/           # Page components (Home, Spaces, Login, etc.)
 │   │   ├── data/            # Mock data (for fallback)
-│   │   └── config.js        # API URL config (reads from .env)
-│   ├── .env.example         # Environment variable template
+│   │   └── config.js        # Where the API is: /api of the page's own address
 │   └── package.json
 │
 ├── backend/                 # AWS CDK + Lambda microservices
@@ -85,10 +85,11 @@ context and would not change, nor would the rules about who may touch what.
 │   │   ├── lifecycle/       # Bookings stream consumer and the per-booking deadline function
 │   │   ├── analytics/       # Event consumer and dashboard API
 │   │   └── review/          # Reviews
+│   ├── edge/                # The two functions CloudFront runs on each request
 │   ├── local/               # The whole backend on one machine (DynamoDB Local + stand-ins), dev server
 │   ├── tests/               # pytest suite (needs DynamoDB Local)
 │   ├── bench/               # Experiments, their results and graphs
-│   ├── tools/               # One-off migration scripts
+│   ├── tools/               # Publishing the web app; one-off migration scripts
 │   ├── cdk.json
 │   └── package.json
 ```
@@ -100,64 +101,60 @@ context and would not change, nor would the rules about who may touch what.
 - Node.js >= 20
 - AWS CLI configured with valid credentials
 - AWS CDK CLI (`npm install -g aws-cdk`)
+- Python 3.12 with `pip install -r backend/requirements-dev.txt` (tests, tools, the local server)
 
-### Backend Setup
+### Deploying
 
 ```bash
 cd backend
 npm install
-npx cdk bootstrap   # first time only
-npx cdk deploy
+npx cdk bootstrap                  # first time only
+npx cdk deploy                     # the API, the tables, and an empty site
+(cd ../frontend && npm install)
+python tools/publish_site.py       # build the frontend and put it in the site's bucket
 ```
 
-After deploy, note the `ApiUrl` output — you'll need it for the frontend.
+The deployment prints `SiteUrl`: the web app, with the API under `/api` of the same address.
+`ApiUrl` is the API's own address, for programs that send a token.
 
-Three optional settings are given at deployment (details in
-[ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md#running-it)):
+Optional settings, given at deployment (details in
+[ACCESS_AND_LIMITS.md](ACCESS_AND_LIMITS.md#running-it) and [OPERATIONS.md](OPERATIONS.md#deploying-it)):
 
 | Setting | Meaning | Without it |
 |---|---|---|
-| `-c webOrigin=https://app.example.com` | Where the web app is served (several: comma-separated). Only pages from there may call the API from a browser, and links in mails point there. | `http://localhost:5173`, the frontend's dev server |
 | `-c mailFrom=no-reply@example.com` | The sender of password-reset and confirmation mails, verified in Amazon SES beforehand. | No mail is sent |
 | `-c requireVerifiedEmail=true\|false` | Whether an account must confirm its email address before it may book. | `true` with `mailFrom`, `false` without |
-
-### Frontend Setup
-
-```bash
-cd frontend
-npm install
-```
-
-Create a `.env` file in the `frontend/` directory with the API URL from the CDK deploy output:
-
-```
-VITE_API_URL=https://your-api-id.execute-api.us-west-2.amazonaws.com/prod
-```
-
-Start the dev server:
-
-```bash
-npm run dev
-```
-
-Open http://localhost:5173 in your browser.
+| `-c alarmEmail=you@example.com` | Who is mailed when an alarm starts or ends. | Alarms go to a topic nobody is subscribed to |
+| `-c webOrigin=https://app.example.com` | Pages served somewhere else that may also call the API from a browser (several: comma-separated). | Only the stack's own site |
 
 ### Running everything locally
 
-The backend can also run on one machine without AWS (DynamoDB Local plus in-process stand-ins
-for streams, timers and the queue). See [BOOKING_LIFECYCLE.md](BOOKING_LIFECYCLE.md#running-it).
+The backend also runs on one machine without AWS (DynamoDB Local plus in-process stand-ins for
+streams, timers and the queue); see [BOOKING_LIFECYCLE.md](BOOKING_LIFECYCLE.md#running-it).
+
+```bash
+cd backend && npx cdk synth -q && python -m local.server --fresh    # the API on port 3000
+cd frontend && npm install && npm run dev                           # the web app on port 5173
+```
+
+Open http://localhost:5173. The dev server passes `/api` on to the local API, so the pages
+talk to their own address there as they do when deployed.
 
 ## API Endpoints
 
-Every endpoint needs `Authorization: Bearer <token>` (the token from `/users/login`) except the
-ones marked *public*. The caller is whoever the token names; requests do not say who they are for.
+Every endpoint needs a signed-in caller except the ones marked *public*. A program sends
+`Authorization: Bearer <token>` (the token from `/users/login`) to the API's own address. The
+web app calls the same routes under `/api` of its own address and is recognised by a session
+cookie its scripts can not read. Either way the caller is whoever the token names; requests do
+not say who they are for.
 
 ### User Service
 
 | Method | Endpoint              | Description         |
 |--------|-----------------------|---------------------|
 | POST   | `/users/register`     | Register new user (*public*)   |
-| POST   | `/users/login`        | Sign in; returns a token valid for 8 hours (*public*) |
+| POST   | `/users/login`        | Sign in; returns a token valid for 8 hours, or with `"session": "cookie"` sets it as a cookie and returns none (*public*) |
+| POST   | `/users/logout`       | Expire the session cookie (*public*) |
 | GET    | `/users/{userId}`     | Get a profile (your own; admins: anyone's) |
 | PUT    | `/users/{userId}`     | Update your profile. A new email or password needs `currentPassword`; a new password signs every device out; a new email must be confirmed again |
 | POST   | `/users/password-reset` | `{email}`: mail a reset link. Always `202`, whether or not the address has an account (*public*) |
@@ -223,9 +220,12 @@ or out of date), `MAIL_UNAVAILABLE`.
   `SpaceBook-Analytics`
 - **Secrets Manager**: two generated keys, one that signs sign-in tokens and one that the
   check-in codes are derived from
-- **S3 Bucket**: `spacebook-photos-{accountId}`
+- **S3 Buckets**: `spacebook-photos-{accountId}`, and a private one for the built web app
+- **CloudFront**: one distribution serving the web app and, under `/api`, the API; two small
+  functions at the edge (every page address loads the single page; the session cookie becomes
+  the `Authorization` header); a content security policy on every page
 - **Lambda Functions**: one per API endpoint, plus the API's authorizer, the stream consumers,
-  the deadline function, the reconciler and the analytics consumer (36 in total)
+  the deadline function, the reconciler and the analytics consumer (37 in total)
 - **API Gateway**: Single REST API with CORS for the web app's origin and a token authorizer on
   every route that is not public
 - **Amazon SES** (only with `mailFrom`): sends the reset and confirmation mails. The stack does

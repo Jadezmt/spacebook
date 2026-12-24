@@ -385,19 +385,19 @@ docker run -d --name spacebook-ddb -p 8000:8000 amazon/dynamodb-local -jar Dynam
 pip install boto3 pytest matplotlib
 python -m local.server --fresh        # API on http://localhost:3000, with demo users and rooms
 
-cd ../frontend && npm install && npm run dev   # the frontend's default API URL is localhost:3000
+cd ../frontend && npm install && npm run dev   # http://localhost:5173; passes /api on to the local API
 ```
 
 Routes, handlers and environment are read from the synthesized template. Log in as
-`demo-user@example.com` or `demo-admin@example.com`, password `password`. If `frontend/.env`
-points at a deployed API, start the frontend with `VITE_API_URL=http://localhost:3000 npm run dev`.
+`demo-user@example.com` or `demo-admin@example.com`, password `password`.
 
 ### On AWS
 
 ```
 cd backend
-npx cdk bootstrap        # first time only
+npx cdk bootstrap                # first time only
 npx cdk deploy
+python tools/publish_site.py     # build the web app and put it in the site's bucket
 ```
 
 In an account that cannot create IAM roles (AWS Academy Learner Lab), deploy with the existing
